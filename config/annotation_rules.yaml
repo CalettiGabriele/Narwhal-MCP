@@ -1,0 +1,16 @@
+# Regole di annotazione meccaniche (livelli 1-2). Il "quando e perché" sta nelle skill.
+# ESEMPIO: pattern e scale da allineare allo standard aziendale.
+retini:
+  default: {pattern: Hatch1, angle_deg: 45, scale_page: 1.0}   # scale_page: passo in mm di carta
+  by_material:
+    AH36: {pattern: Hatch1, angle_deg: 45, scale_page: 1.0}
+    S235: {pattern: Hatch2, angle_deg: 45, scale_page: 1.0}
+etichette:
+  height_page_mm: 2.5
+  format: "{codice_pezzo} · t{spessore_mm} · {materiale}"      # campi mancanti -> "—"
+didascalia_height_page_mm: 3
+quote:                              # livello 3: ingombro + posizione rispetto a ordinate/ponti/diametrale
+  height_page_mm: 2.5
+  offset_page_mm: 8                 # distanza della prima linea di quota dal pezzo
+  step_page_mm: 7                   # distanza tra linee di quota impilate
+  max_pieces_per_section: 6         # oltre, solo le quote d'ingombro complessivo

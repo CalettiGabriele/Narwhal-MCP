@@ -1,0 +1,89 @@
+{
+  "ping": {
+    "bridge_version": "0.1.0-fake",
+    "rhino_version": "8.0 (simulato)",
+    "file": "/tmp/nave_demo.3dm",
+    "units": "Millimeters",
+    "tolerance": 0.01
+  },
+  "objects": [
+    {
+      "id": "11111111-0000-0000-0000-000000000001",
+      "layer": "Blocco 12::Struttura::Paratie",
+      "name": "Paratia 112",
+      "type": "Brep",
+      "user_text": {
+        "codice_pezzo": "P12-045",
+        "tipo_elemento": "paratia",
+        "spessore_mm": "10",
+        "materiale": "AH36",
+        "ordinata_da": "110",
+        "ordinata_a": "114",
+        "ponte": "2"
+      },
+      "bbox": [
+        89600,
+        0,
+        0,
+        89620,
+        12000,
+        3000
+      ]
+    },
+    {
+      "id": "11111111-0000-0000-0000-000000000002",
+      "layer": "Blocco 12::Struttura::Paratie",
+      "name": "Paratia 118",
+      "type": "Brep",
+      "user_text": {
+        "codice_pezzo": "P12-046",
+        "tipo_elemento": "paratia",
+        "spessore_mm": "12",
+        "materiale": "AH36",
+        "ordinata_da": "117",
+        "ordinata_a": "119",
+        "ponte": "3"
+      },
+      "bbox": [
+        94400,
+        0,
+        3000,
+        94420,
+        12000,
+        6000
+      ]
+    },
+    {
+      "id": "11111111-0000-0000-0000-000000000003",
+      "layer": "Blocco 12::Struttura::Rinforzi",
+      "name": "",
+      "type": "Curve",
+      "user_text": {
+        "codice_pezzo": "R12-001"
+      },
+      "bbox": [
+        88000,
+        0,
+        0,
+        93000,
+        100,
+        100
+      ]
+    },
+    {
+      "id": "11111111-0000-0000-0000-000000000004",
+      "layer": "Riferimenti::Ordinate",
+      "name": "Ord 112",
+      "type": "Curve",
+      "user_text": {},
+      "bbox": [
+        89600,
+        0,
+        0,
+        89600,
+        12000,
+        0
+      ]
+    }
+  ]
+}

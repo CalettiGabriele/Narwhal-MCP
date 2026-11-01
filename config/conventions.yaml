@@ -1,0 +1,12 @@
+# Proposta di partenza: da validare con il censimento dei 3DM reali.
+layer_structure: "<zona/blocco>::<sistema>::<tipo elemento>"   # es. Blocco 12::Struttura::Paratie
+layer_depth: 3                                                 # livelli attesi nel percorso layer
+user_text:
+  required: [codice_pezzo, tipo_elemento, spessore_mm, materiale]
+  position: [ordinata_da, ordinata_a, ponte]
+  optional: [descrizione, revisione, note_lavorazione]
+numeric_keys: [spessore_mm, ordinata_da, ordinata_a, ponte]
+piece_types: [Brep, Extrusion, Surface, SubD, Mesh, InstanceReference]   # solo questi sono "pezzi" da controllare
+reference_layers:
+  ordinate: "Riferimenti::Ordinate"
+  ponti: "Riferimenti::Ponti"

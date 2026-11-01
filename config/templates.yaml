@@ -1,0 +1,15 @@
+# Template di tavola. Il layout (cornice, cartiglio, striscia laterale) è disegnato dal bridge
+# a partire da questi parametri (misure in mm di carta). `file` è riservato a un 3DM aziendale
+# da importare in futuro: oggi non è usato.
+scales: [10, 20, 25, 50]            # denominatori ammessi (1:10, 1:20, 1:25, 1:50)
+default_template: aziendale
+filename: "{codice_tavola}_rev{revisione}"
+templates:
+  aziendale:
+    descrizione: "Template di default generato dal bridge (ESEMPIO: sostituire con quello aziendale)"
+    file: null
+    formats:
+      A3: {width: 420, height: 297, margin: 10, strip_width: 120, title_block_height: 70}
+      A1: {width: 841, height: 594, margin: 15, strip_width: 180, title_block_height: 100}
+    title_block_fields: [titolo, codice_tavola, commessa, data, revisione, autore, file_sorgente, criterio_selezione]
+    bom_columns: [codice, descrizione, spessore_mm, materiale, qta]
