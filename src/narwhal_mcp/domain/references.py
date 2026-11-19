@@ -3,10 +3,10 @@
 from pathlib import Path
 from typing import Literal
 
-import yaml
 from pydantic import BaseModel
 
-CONFIG_FILE = Path(__file__).resolve().parents[2] / "config" / "ship_references.yaml"
+from ..config import load_yaml
+
 UNBOUNDED = 1e9
 
 
@@ -111,7 +111,5 @@ def merge_boxes(a: list[float] | None, b: list[float] | None) -> list[float] | N
     return [max(a[i], b[i]) for i in range(3)] + [min(a[i], b[i]) for i in range(3, 6)]
 
 
-def load_references(path: Path = CONFIG_FILE) -> ShipReferences:
-    if not path.exists():
-        return ShipReferences()
-    return ShipReferences(**(yaml.safe_load(path.read_text(encoding="utf-8")) or {}))
+def load_references(project_dir: Path | None = None) -> ShipReferences:
+    return ShipReferences(**load_yaml("ship_references.yaml", project_dir))

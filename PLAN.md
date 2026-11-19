@@ -1,58 +1,48 @@
-# Piano di implementazione · rhino-tavole-mcp
+# Piano di refactoring · stato di avanzamento
 
-Riferimento: "Server MCP Rhino 8: dal modello 3D alla tavola di produzione".
-Stato: `[x]` fatto, `[ ]` da fare. Ogni step chiude con un criterio verificabile.
+Riferimento: «Narwhal MCP — Piano di refactoring» (v1.0, 25 novembre 2026). Qui lo stato per fase: `[x]` fatto e verificato,
+`[~]` fatto ma non verificato fino in fondo, `[ ]` da fare.
 
-## Fase 0 · Fondamenta (questo giro) — obiettivo: primo test end-to-end
+## Fase 0 — Spike  ✅
+Esito completo in [docs/fase-0-spike.md](docs/fase-0-spike.md).
+- [x] S1 lettura 3DM: layer, unità, user text e B-rep letti; conversione B-rep → OCC con controllo funziona su primitive (scatola, cilindro, sfera). **Non provata su modelli navali reali.**
+- [x] S2 STEP, HLR, sezioni, DXF corretti con OCC.
+- [x] S3 wheel disponibili su macOS arm64/x86_64, Windows x86_64, Linux x86_64/aarch64, Python 3.11-3.13. Scelte: `cadquery-ocp-novtk` (non `cadquery-ocp`: evita ~600 MB di VTK), niente `build123d`.
+- [~] S4 PDF/DXF uguali sui tre OS: impronta geometrica + confronto in CI scritti (`scripts/`, `.github/workflows/ci.yml`); **non ancora eseguiti su Windows e Linux**.
+- [ ] S5 Rhino.Compute in Docker (opzionale): non eseguito.
 
-Criterio di uscita: Claude Desktop (o `fastmcp dev`) chiama `rhino_status`, `inspect_model`
-e `find_objects` e riceve dati veri da Rhino 8 aperto; gli stessi tool funzionano contro un
-bridge simulato senza Rhino.
+## Fase 1 — Core portabile  ✅ (da verificare su file reali e sui tre OS)
+1. [x] Repo ristrutturato: `narwhal_mcp/{server,services,domain,ports,io,engines,drawing,config}`; motore `fake`; compatibilità (`rhino-tavole-mcp`, `rhino_tavole_mcp.server`, alias `rhino_status`).
+2. [x] Registro formati — in: STEP, 3DM, STL/OBJ, DXF; out: PDF, DXF, SVG, PNG, CSV/XLSX, JSON (+ `export_model` STEP/STL/OBJ).
+3. [x] Motore `native`: tutte le funzioni originali (sezioni, viste, tavola, retini, etichette, quote, distinta, export PDF/DXF, cleanup, job).
+4. [x] Modello dati minimo (scheda parte, revisioni, materiali, profilo d'officina), pesi e baricentri (`describe_objects`, distinta), `export_package`.
+5. [~] CI su Windows, macOS ARM e Linux: workflow scritto, **mai eseguito** (gira al primo push).
 
-- [x] 0.1 Scaffold repo (`pyproject.toml`, `src/`, `rhino_bridge/`, `config/`, `skills/`, `tests/`)
-- [x] 0.2 Protocollo bridge: JSON a righe su TCP `127.0.0.1:8765`, `{command, params, request_id}` → `{request_id, ok, result|error}`
-- [x] 0.3 Bridge in Rhino: socket su thread, esecuzione serializzata sul thread UI, registro comandi chiuso (`ping`, `inspect_model`, `find_objects`)
-- [x] 0.4 `bridge_client.py` con errore chiaro se Rhino è chiuso
-- [x] 0.5 Bridge simulato (`tests/fake_bridge.py`) + fixture del modello
-- [x] 0.6 Server FastMCP stdio: `rhino_status`, `inspect_model`, `find_objects` (annotati `readOnlyHint`), resources `config://*`
-- [x] 0.7 Skill: cartelle e `SKILL.md` con frontmatter e indice
-- [x] 0.8 Test automatici contro il bridge simulato
-- [ ] 0.9 **Test manuale in Rhino 8** (vedi README, sezione "Primo test") — lo fai tu, serve Rhino aperto
+Uscita richiesta: «la checklist di 16 punti passa con `native`; una tavola completa su tre OS; parità funzionale».
+- [x] Flusso completo (import → pacchetto) coperto da test e2e via protocollo MCP, con `native`, e via stdio reale.
+- [~] Tavola completa sui tre OS: verificata solo su macOS ARM.
+- [~] Parità funzionale: tutte le funzioni originali presenti. Differenze: l'orientamento di viste e sezioni segue le stesse convenzioni, ma il layout è semplificato (viste in righe, template generato dal core); retini/etichette solo sulle sezioni; quote di posizione solo sulle sezioni.
 
-## Fase 0b · Prerequisiti di dato (in parallelo, non sono codice)
+Test: 79 (unit, contratto su `fake` e `native`, golden geometrici con tolleranza, e2e MCP, sicurezza, isolamento del worker).
 
-- [ ] Censire 2-3 file 3DM reali con `inspect_model`: layer, user text, riferimenti ordinate/ponti
-- [ ] Raccogliere 2 tavole esistenti come riferimento di stile
-- [ ] Scegliere i primi tipi di tavola (es. sezione all'ordinata, paratia)
-- [ ] Confermare OS e versione esatta di Rhino 8
-- [ ] Adattare `config/conventions.yaml` a ciò che i modellatori già fanno
+### Punti aperti di Fase 1
+- Misurare il tasso di conversione del 3DM su 2-3 file reali (decide quanto spingere sul percorso 3DM).
+- Compilare i valori reali: `ship_references.yaml`, `templates.yaml`, `annotation_rules.yaml`, `materials.yaml` (oggi di esempio).
+- Meccanismo di approvazione: oggi tutto è BOZZA; manca un modo esplicito per passare un documento ad APPROVATO (decisione: chi e come).
+- Blocchi (istanze) e curve nel 3DM; colori STEP; SubD.
+- XLSX oltre a CSV: fatto. Convenzione assi: X longitudinale (configurabile x|y per progetto). Nomi dei tool: invariati più i nuovi.
+- Tre pezzi di riferimento reali (battagliola in tubo 316L, portello in alluminio 5083, piastra di rinforzo).
 
-## Fase 1 · MVP: prima tavola stampabile
+## Fase 2 — Produzione e nuove entrate  [ ]
+- [ ] `develop_flat_pattern`, `export_cut_file` (sviluppo lamiere e DXF per laser/waterjet, orientamento pellicola)
+- [ ] `compute_tube_bend_table`, `check_manufacturability`, `analyze_mass_properties`, `compare_revisions`, `build_from_spec`
+- [ ] Formati P2: IGES, 3MF, PLY, glTF, SVG; STEP e 3DM in uscita
+- [ ] Anteprime 3D ombreggiate (glTF nella MCP App); anteprima tavola con zoom/pan
+- [ ] Quote di dettaglio (aperture, smussi, distanze tra rinforzi); 2D → 3D per estrusione e rivoluzione
 
-Fatto 1.1-1.10 (codice completo della fase 1; manca il gate su un 3DM reale). Verificati solo col bridge simulato e i test Python; in Rhino da provare: tutto ciò che usa le API Rhino (`describe_objects`, `capture_selection`, `make_section`, `make_view`, layout/detail, retini, PDF/DXF). Punti più fragili: Make2D (HiddenLineDrawing), visibilità layer per dettaglio, `FilePdf`, export DXF via comando. Limiti noti: blocchi e mesh saltati nelle sezioni; etichette/retini non per le viste Make2D; cartiglio con testi troncati alla cella; area utile con impaginazione a righe semplice. Prossimo: test 0.9 in Rhino e gate con un 3DM reale; poi fase 2 (`check_conventions`, MCP Apps, quote). Le skill hanno regole iniziali con sezioni "Da definire" da riempire con i dati reali.
+## Fase 3 — Estensione  [ ]
+Nesting, piani di saldatura, dime e marcatura, schizzo → 2D, idrostatica e stabilità di base, verifiche semplici di carico.
 
-Gate: da un file reale esce un PDF A3 con cartiglio, una sezione in scala, retini, etichette pezzi e distinta.
-
-- [x] 1.1 `get_ship_references` + `ship_references.yaml` (griglia ordinate, quote ponti) e conversione ordinata→coordinata (valori in config = ESEMPIO)
-- [x] 1.2 `find_objects` con box per ordinate/ponti; fallback da ingombro
-- [x] 1.3 `describe_objects`, `preview_selection` (cattura viewport PNG), `confirm_selection` (stato lato server, obbligatorio per i tool di tavola)
-- [x] 1.4 Job asincroni nel bridge (job id + polling) per sezioni/Make2D lunghe
-- [x] 1.5 `make_section` (piano ordinata/ponte/diametrale, regioni chiuse) su layer `MCP::`
-- [x] 1.6 `make_view` (Make2D, visibili/nascoste su layer separati)
-- [x] 1.7 Template A3/A1 + `templates.yaml`: cornice, striscia laterale e cartiglio sono disegnati dal bridge da config (il 3DM aziendale con blocchi resta da importare: campo `file` riservato, non usato)
-- [x] 1.8 `create_sheet`, `place_view` (scale 1:10/20/25/50), `annotate_sheet` (retini + etichette solo sulle sezioni), `build_bom` (disegnata nella striscia laterale)
-- [x] 1.9 `preview_sheet` (immagine), `export_sheet` (PDF, poi DXF), `cleanup`
-- [x] 1.10 Prompt `tavola_da_descrizione`, `sezione_ordinata`, `verifica_modello`; prime regole nelle skill
-
-## Fase 2 · Viste interattive e quote d'ingombro
-
-- [x] `check_conventions` + report; viste Prefab (versione fissata 0.21.1): esploratore modello, conferma selezione, report convenzioni — tutte con fallback testuale
-- [ ] Anteprima tavola con zoom/pan (HTML personalizzato): non fatta, serve un client MCP Apps reale per provare il protocollo; oggi `preview_sheet` restituisce solo l'immagine
-- [ ] Provare le viste in un client con MCP Apps (`fastmcp dev apps` o Claude Desktop)
-- [x] Quote d'ingombro e di posizione (livello 3): `annotate_sheet` con regola `quote` (impilamento per distanza, note per ciò che non si quota). Pianificazione testata in Python puro; creazione delle dimensioni Rhino (`LinearDimension`) non provata
-
-## Fase 3 · Rifinitura
-
-- [ ] Quote di dettaglio per tipo di elemento (livello 4), eventuali simboli saldatura (livello 5)
-- [ ] Valutare plugin C# al posto dello script, o RhinoMCP McNeel a release stabile (bridge già isolato dietro `bridge_client.py`)
-- [ ] Packaging come plugin (skill + config server)
+## Fase 4 — Evolutive  [ ]
+Rhino.Compute in sandbox (motore `rhino`, codice storico in `engines/rhino/`), carene e lamiere a doppia curvatura, FEM, CNC,
+schizzo → 3D, `run_script` sandboxato, documentazione per l'ente di classe.
