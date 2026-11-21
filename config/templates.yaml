@@ -1,15 +1,19 @@
-# Template di tavola. Il layout (cornice, cartiglio, striscia laterale) è disegnato dal bridge
+# Template di tavola. Il layout (cornice, cartiglio, striscia laterale) è disegnato dal core
 # a partire da questi parametri (misure in mm di carta). `file` è riservato a un 3DM aziendale
-# da importare in futuro: oggi non è usato.
-scales: [10, 20, 25, 50]            # denominatori ammessi (1:10, 1:20, 1:25, 1:50)
+# da importare in futuro: oggi non è usato. VALORI DI ESEMPIO: da allineare allo standard aziendale.
+scales: [1, 2, 5, 10, 20, 25, 50, 100]   # denominatori ammessi (1:1 … 1:100)
+general_notes:                      # stampate su ogni tavola di pezzo (VALORI DI ESEMPIO: da allineare allo standard)
+  - "Quote in mm. Tolleranze generali ISO 2768-m salvo diversa indicazione."
+  - "Spigoli vivi smussati; sbavare i bordi di taglio."
 default_template: aziendale
 filename: "{codice_tavola}_rev{revisione}"
+bozza_footer: "BOZZA - da verificare e approvare prima della produzione"
 templates:
   aziendale:
-    descrizione: "Template di default generato dal bridge (ESEMPIO: sostituire con quello aziendale)"
+    descrizione: "Template di default generato dal core (ESEMPIO: sostituire con quello aziendale)"
     file: null
     formats:
       A3: {width: 420, height: 297, margin: 10, strip_width: 120, title_block_height: 70}
       A1: {width: 841, height: 594, margin: 15, strip_width: 180, title_block_height: 100}
-    title_block_fields: [titolo, codice_tavola, commessa, data, revisione, autore, file_sorgente, criterio_selezione]
-    bom_columns: [codice, descrizione, spessore_mm, materiale, qta]
+    title_block_fields: [titolo, codice_tavola, commessa, data, revisione, autore, file_sorgente, criterio_selezione, stato]
+    bom_columns: [codice, descrizione, spessore_mm, materiale, qta, massa_kg]

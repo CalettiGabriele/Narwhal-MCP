@@ -1,6 +1,6 @@
 # ESEMPIO: valori di prova, da sostituire con quelli reali della nave
 # (o con la lettura dei layer Riferimenti::Ordinate / Riferimenti::Ponti, fase successiva).
-axis: x                   # asse longitudinale del modello: x oppure y
+axis: x                   # IGNORATO: l'asse longitudinale è quello del progetto (open_project, parametro longitudinal)
 centerline: 0             # coordinata Y (o X se axis=y) del piano diametrale
 ordinate:
   origin: 0               # coordinata (unità del modello) dell'ordinata number_at_origin

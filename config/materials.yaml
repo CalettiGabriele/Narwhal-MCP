@@ -1,0 +1,10 @@
+# Materiali: densità in kg/m3 (valori tipici, da validare con le schede del fornitore).
+# Servono a calcolare masse e distinta. Un materiale non elencato lascia la massa vuota: non si inventa.
+materials:
+  AH36:  {density_kg_m3: 7850, galvanic_group: acciaio}
+  S235:  {density_kg_m3: 7850, galvanic_group: acciaio}
+  316L:  {density_kg_m3: 7980, galvanic_group: inox}
+  304:   {density_kg_m3: 7930, galvanic_group: inox}
+  "5083": {density_kg_m3: 2660, galvanic_group: alluminio}
+  "6082": {density_kg_m3: 2700, galvanic_group: alluminio}
+  Pb:    {density_kg_m3: 11340, galvanic_group: piombo}

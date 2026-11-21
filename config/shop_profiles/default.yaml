@@ -1,0 +1,7 @@
+# Profilo d'officina di esempio (Fase 2: sviluppi, tagli, tabelle di piega). Mai valori fissi nel codice.
+name: default
+bend_allowance_mm: null
+kerf_mm: null
+min_bridge_mm: null
+nesting_margin_mm: null
+dxf_layers: {taglio: CUT, incisione: ENGRAVE, piega: BEND}
