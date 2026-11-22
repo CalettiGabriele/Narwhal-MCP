@@ -3,18 +3,27 @@
 import difflib
 import math
 from collections import Counter
-from pathlib import Path
+from typing import Literal
 
-import yaml
+from pydantic import BaseModel, Field
 
-from .models import ConventionGroup, ConventionsReport
-
-CONFIG_FILE = Path(__file__).resolve().parents[2] / "config" / "conventions.yaml"
 MAX_EXAMPLES = 20
 
 
-def load_conventions(path: Path = CONFIG_FILE) -> dict:
-    return (yaml.safe_load(path.read_text(encoding="utf-8")) or {}) if path.exists() else {}
+class ConventionGroup(BaseModel):
+    code: str
+    severity: Literal["errore", "avviso"]
+    description: str
+    count: int
+    layers: dict[str, int] = Field(description="Layer più coinvolti con numero di oggetti")
+    example_ids: list[str] = Field(description="Primi id interessati (max 20)")
+
+
+class ConventionsReport(BaseModel):
+    checked: int = Field(description="Pezzi controllati (esclusi riferimenti e non-pezzi)")
+    non_conforming: int
+    groups: list[ConventionGroup]
+    reference_layers: dict[str, bool]
 
 
 def _is_number(text: str) -> bool:
