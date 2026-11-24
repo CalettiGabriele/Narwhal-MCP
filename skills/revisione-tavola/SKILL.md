@@ -6,7 +6,7 @@ description: Checklist di controllo prima dell'export della tavola. Usala dopo p
 # Revisione tavola
 
 ## Scopo
-Far vedere all'utente cosa è stato fatto e cosa no, prima che il foglio vada in produzione. La rifinitura finale resta dell'utente, in Rhino.
+Far vedere all'utente cosa è stato fatto e cosa no, prima che il foglio vada in produzione. La verifica e l'approvazione finali restano di una persona: ogni output è in stato BOZZA.
 
 ## Checklist
 Guarda `preview_sheet` e riporta l'esito punto per punto:
@@ -17,7 +17,8 @@ Guarda `preview_sheet` e riporta l'esito punto per punto:
 5. **Cartiglio**: campi obbligatori compilati; niente "—" non spiegati; revisione e data corrette.
 6. **Distinta**: coerente con la selezione; avvisi su spessore/materiale mancanti sul foglio.
 7. **Quote**: controlla `notes` di `annotate_sheet` (quote non create) e che le quote d'ingombro e di posizione non si sovrappongano; le quote di dettaglio non esistono ancora → dichiaralo sempre.
-8. Se tutto è a posto o l'utente accetta i limiti, chiedi l'approvazione esplicita e solo allora `export_sheet`. Dopo l'export ricorda la verifica finale in Rhino.
+8. **Fedeltà**: oggetti `mesh` hanno sezioni e viste approssimate e nessuna linea nascosta: segnalalo.
+9. Se tutto è a posto o l'utente accetta i limiti, chiedi l'approvazione esplicita e solo allora `export_sheet`. Dopo l'export ricorda che il documento è BOZZA e va verificato e approvato da una persona (cartiglio e footer lo riportano).
 
 ## Tool MCP coinvolti
 preview_sheet, list_drawing_items, export_sheet

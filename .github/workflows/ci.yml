@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    name: ${{ matrix.os }} · py${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-14]   # macos-14 = Apple Silicon (ARM)
+        python: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --python ${{ matrix.python }}
+      - run: uv run --python ${{ matrix.python }} pytest -q
+      # impronta geometrica della tavola, per il confronto tra sistemi operativi (S4)
+      - run: uv run --python ${{ matrix.python }} python scripts/fingerprint.py out/${{ matrix.os }}-${{ matrix.python }} fp-${{ matrix.os }}-${{ matrix.python }}.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fingerprint-${{ matrix.os }}-${{ matrix.python }}
+          path: |
+            fp-*.json
+            out/
+
+  cross-os:
+    name: Confronto tra sistemi operativi
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: fingerprint-*
+          merge-multiple: true
+      - run: python scripts/compare_fingerprints.py fp-*.json

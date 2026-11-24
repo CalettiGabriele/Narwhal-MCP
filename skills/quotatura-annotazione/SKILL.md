@@ -10,7 +10,7 @@ Annotare per livelli, dal più affidabile al più difficile, dichiarando sempre 
 
 ## Stato attuale
 - Livello 1-2 disponibili: cartiglio, viste in scala, retini per materiale, etichette pezzo (`{codice_pezzo} · t{spessore_mm} · {materiale}`), distinta da metadati.
-- Livello 3 disponibile (regola `quote` di `annotate_sheet`, non provata in Rhino): quote d'ingombro del pezzo e di posizione rispetto all'ordinata inferiore più vicina, al ponte sottostante e al piano diametrale; oltre 6 pezzi per sezione solo l'ingombro complessivo.
+- Livello 3 disponibile (regola `quote` di `annotate_sheet`): quote d'ingombro del pezzo e di posizione rispetto all'ordinata inferiore più vicina, al ponte sottostante e al piano diametrale; oltre 6 pezzi per sezione solo l'ingombro complessivo.
 - Livelli 4-5 (quote di dettaglio come aperture, smussi, distanze tra rinforzi; saldature): fasi successive.
 
 ## Regole
@@ -19,7 +19,7 @@ Annotare per livelli, dal più affidabile al più difficile, dichiarando sempre 
 3. Dati mancanti nelle etichette compaiono come "—": segnalali all'utente invece di completarli.
 4. Con `build_bom` passa `sheet_id`: gli avvisi sui dati mancanti finiscono anche sulla tavola.
 5. Riporta sempre `notes` di `annotate_sheet`: sono le quote non create (pezzo che attraversa il diametrale, sotto il ponte più basso, griglia ordinate mancante, troppi pezzi). Non vanno omesse in silenzio; compaiono anche sul foglio.
-6. Le quote sono calcolate sul bbox esatto delle curve di sezione, mai sulle viste proiettate. Mancano ancora le quote di dettaglio: dichiaralo, la tavola non basta per l'officina senza quotatura manuale in Rhino.
+6. Le quote sono calcolate sull'ingombro 3D esatto delle regioni di sezione, mai sulle viste proiettate. Sulle viste (non sezioni) si quota solo l'ingombro complessivo. Mancano ancora le quote di dettaglio: dichiaralo, la tavola non basta per l'officina senza quotatura manuale in Rhino.
 
 ## Tool MCP coinvolti
 annotate_sheet, build_bom
