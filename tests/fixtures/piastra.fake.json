@@ -1,0 +1,8 @@
+{"objects": [
+  {"name": "Piastra", "layer": "Blocco 12::Struttura::Paratie",
+   "attributes": {"codice_pezzo": "P12-045", "tipo_elemento": "paratia", "spessore_mm": "10", "materiale": "AH36"},
+   "bbox": [0, 0, 0, 200, 100, 10]},
+  {"name": "Rinforzo", "layer": "Blocco 12::Struttura::Rinforzi",
+   "attributes": {"codice_pezzo": "R12-001"},
+   "bbox": [300, 0, 0, 320, 100, 40]}
+]}
