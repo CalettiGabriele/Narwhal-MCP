@@ -11,16 +11,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-14]   # macos-14 = Apple Silicon (ARM)
+        os: [ubuntu-latest, windows-latest, macos-15]   # macos-15 = Apple Silicon (ARM)
         python: ["3.11", "3.12", "3.13"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
       - run: uv sync --python ${{ matrix.python }}
       - run: uv run --python ${{ matrix.python }} pytest -q
       # impronta geometrica della tavola, per il confronto tra sistemi operativi (S4)
       - run: uv run --python ${{ matrix.python }} python scripts/fingerprint.py out/${{ matrix.os }}-${{ matrix.python }} fp-${{ matrix.os }}-${{ matrix.python }}.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: fingerprint-${{ matrix.os }}-${{ matrix.python }}
           path: |
@@ -32,8 +32,8 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           pattern: fingerprint-*
           merge-multiple: true
