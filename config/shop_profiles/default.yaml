@@ -5,3 +5,21 @@ kerf_mm: null
 min_bridge_mm: null
 nesting_margin_mm: null
 dxf_layers: {taglio: CUT, incisione: ENGRAVE, piega: BEND}
+# Soglie di producibilità per check_manufacturability. null = regola non valutata (nessun valore inventato):
+# compila con i limiti reali della tua officina, oppure crea config/shop_profiles/<nome>.yaml nel progetto.
+min_thickness_mm: null          # spessore minimo lavorabile
+max_thickness_mm: null          # spessore massimo lavorabile
+max_sheet_mm: null              # [lato lungo, lato corto] massimi, es. [3000, 1500]
+min_hole_diameter_ratio: null   # Ø minimo del foro, in multipli dello spessore
+min_edge_distance_ratio: null   # distanza minima foro-bordo, in multipli dello spessore
+min_ligament_ratio: null        # distanza minima tra due fori circolari, in multipli dello spessore
+# Tubi piegati (compute_tube_bend_table), in multipli del diametro esterno. null = regola non valutata.
+min_tube_bend_radius_ratio: null      # raggio d'asse minimo della curva
+min_tube_straight_ratio: null         # tratto dritto minimo tra due curve
+min_tube_end_straight_ratio: null     # tratto dritto minimo alle estremità
+# Fase 3: nesting e saldatura. null = da indicare nella richiesta (non si inventano dimensioni di fogli o barre).
+sheet_mm: null                         # [lunghezza, larghezza] del foglio, es. [3000, 1500]
+sheet_edge_margin_mm: null             # margine dal bordo del foglio
+bar_length_mm: null                    # lunghezza commerciale di barre e tubi, es. 6000
+saw_kerf_mm: null                      # spessore del taglio della troncatrice
+weld_throat_ratio: null                # gola dei cordoni d'angolo: a = rapporto × spessore minore (es. 0.7)

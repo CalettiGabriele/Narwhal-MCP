@@ -63,7 +63,8 @@ class NarwhalCore:
     def engine_status(self) -> dict:
         st = self.engine.status()
         st["formats_in"] = sorted({e for r in self.engine.readers() for e in r.extensions})
-        st["formats_out"] = ["pdf", "dxf", "svg", "png", "csv", "xlsx", "json", "step (export_model)", "stl (export_model)", "obj (export_model)"]
+        st["formats_out"] = ["pdf", "dxf", "svg", "png", "csv", "xlsx", "json", "step (export_model)", "iges (export_model)", "stl (export_model)", "obj (export_model)",
+                         "ply (export_model)", "3mf (export_model)", "glb (export_model)", "3dm (export_model)"]
         st["fidelity"] = {"exact": "B-rep esatto", "mesh": "approssimato da mesh", "approx": "dedotto"}
         return st
 
@@ -189,7 +190,7 @@ class NarwhalCore:
             objs[o.id] = o
         p.save_objects(objs)
         info = SourceInfo(id=source_id, original_path=str(src_path.resolve()), stored_as=str(stored.relative_to(p.root)), sha256=sha,
-                          format=reader.format, units=result.units, imported_at=now(), object_count=len(result.objects),
+                          format=reader.format, units=result.units, import_units=units, imported_at=now(), object_count=len(result.objects),
                           warnings=result.warnings, health=result.health)
         p.manifest.sources.append(info)
         p.save_manifest()

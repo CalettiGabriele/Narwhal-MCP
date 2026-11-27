@@ -52,6 +52,33 @@ class GeometryEngine(Protocol):
     def plate_info(self, objs: list[ModelObject], derived_dir: Path) -> list[dict]:
         """Per oggetto: {plate, normal, face_area, thickness} della faccia piana principale."""
 
+    def vectorize_sketch(self, path: Path, simplify_px: float | None = None) -> dict:
+        """Schizzo (immagine) -> contorno e fori in pixel (drawing/sketch.py), in un processo isolato dove possibile."""
+
+    def contacts(self, objs: list[ModelObject], derived_dir: Path, tol: float = 0.05) -> list[dict]:
+        """Coppie di pezzi in contatto: {a, b, distance, regions: [{area, length, width, normal_a, centroid, axis, outline}]}."""
+
+    def plate_sections(self, objs: list[ModelObject], derived_dir: Path) -> dict[str, dict]:
+        """{id: {info, depths: [{f, regions}] | None}}: sezioni a 10/50/90% dello spessore nel riferimento della vista principale."""
+
+    def plate_views(self, objs: list[ModelObject], derived_dir: Path) -> dict[str, dict]:
+        """In una sola chiamata: {id: {info: plate_info, polylines: vista della faccia principale | None}} per ogni oggetto."""
+
+    def face_signature(self, objs: list[ModelObject], derived_dir: Path) -> dict[str, list | None]:
+        """Per oggetto: [[area, cx, cy, cz], ...] delle facce (None se non disponibile): confronto di forma tra versioni."""
+
+    def stations(self, objs: list[ModelObject], derived_dir: Path, axis: int, positions: list[float]) -> list[dict]:
+        """Sezioni trasversali lungo l'asse longitudinale: [{position, regions: [{exterior, holes}]}] in (trasversale, z)."""
+
+    def mesh3d(self, objs: list[ModelObject], derived_dir: Path, deflection: float | dict[str, float] = 0.5) -> dict[str, dict]:
+        """`deflection` è unica o per id oggetto. Per oggetto: {positions, normals, indices} (liste piatte, mm) per l'anteprima ombreggiata; vuoto per le curve 2D."""
+
+    def build_part(self, spec: dict, path: Path) -> dict:
+        """Costruisce il pezzo descritto da una specifica (domain/spec.py) e lo scrive in `path` (formato proprio del motore). ValueError se non riesce."""
+
+    def tube_primitives(self, objs: list[ModelObject], derived_dir: Path) -> list[dict]:
+        """Per oggetto: {brep, cylinders, tori, planes, unrecognized}, le primitive analitiche di un tubo piegato."""
+
     def edges3d(self, objs: list[ModelObject], derived_dir: Path, deflection: float = 0.5) -> dict[str, list]:
         """Per oggetto: spigoli come polilinee 3D (per il visualizzatore interattivo)."""
 

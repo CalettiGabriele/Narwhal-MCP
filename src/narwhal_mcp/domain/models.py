@@ -45,6 +45,7 @@ class SourceInfo(BaseModel):
     sha256: str
     format: str
     units: str = "mm"
+    import_units: str | None = Field(None, description="Unità forzate all'import (parametro units), per rileggere il sorgente allo stesso modo")
     imported_at: str
     object_count: int = 0
     warnings: list[str] = Field(default_factory=list)
@@ -80,6 +81,23 @@ class ShopProfile(BaseModel):
     min_bridge_mm: float | None = None
     nesting_margin_mm: float | None = None
     dxf_layers: dict[str, str] = Field(default_factory=dict)
+    # Soglie di producibilità (check_manufacturability). Vuoto (None) = regola non valutata: non si inventano limiti.
+    min_thickness_mm: float | None = Field(None, description="Spessore minimo lavorabile")
+    max_thickness_mm: float | None = Field(None, description="Spessore massimo lavorabile")
+    max_sheet_mm: list[float] | None = Field(None, description="[lato lungo, lato corto] massimi del foglio/macchina")
+    min_hole_diameter_ratio: float | None = Field(None, description="Ø minimo del foro / spessore")
+    min_edge_distance_ratio: float | None = Field(None, description="distanza minima foro-bordo (tra i bordi) / spessore")
+    min_ligament_ratio: float | None = Field(None, description="distanza minima tra bordi di due fori circolari / spessore")
+    # Soglie per i tubi piegati (compute_tube_bend_table), in multipli del diametro esterno
+    min_tube_bend_radius_ratio: float | None = Field(None, description="raggio d'asse minimo della curva / diametro esterno")
+    min_tube_straight_ratio: float | None = Field(None, description="tratto dritto minimo tra due curve / diametro esterno")
+    min_tube_end_straight_ratio: float | None = Field(None, description="tratto dritto minimo alle estremità (presa della macchina) / diametro esterno")
+    # Fase 3: nesting e saldatura
+    sheet_mm: list[float] | None = Field(None, description="[lunghezza, larghezza] del foglio standard per il nesting")
+    sheet_edge_margin_mm: float | None = Field(None, description="margine dal bordo del foglio per il nesting")
+    bar_length_mm: float | None = Field(None, description="lunghezza commerciale di barre e tubi")
+    saw_kerf_mm: float | None = Field(None, description="spessore del taglio della sega (troncatrice) per i profili")
+    weld_throat_ratio: float | None = Field(None, description="gola del cordone d'angolo a = rapporto × spessore minore")
 
 
 class Part(BaseModel):

@@ -14,3 +14,13 @@ quote:                              # livello 3: ingombro + posizione rispetto a
   offset_page_mm: 8                 # distanza della prima linea di quota dal pezzo
   step_page_mm: 7                   # distanza tra linee di quota impilate
   max_pieces_per_section: 6         # oltre, solo le quote d'ingombro complessivo
+dettagli:                           # quote di dettaglio nella vista principale di una lamiera
+  height_page_mm: 2.0
+  min_opening_page_mm: 8            # aperture più piccole sulla carta: solo tabella
+  max_openings: 8                   # oltre, le aperture minori restano solo in tabella
+rinforzi:                           # catena di quote tra gli assi dei rinforzi tagliati da una sezione
+  tipo_elemento: [rinforzo, ordinata, longitudinale, correntino, anima, trave]
+  layer: [Rinforzi, Ordinate, Longitudinali, Correntini]
+  min: 2
+  height_page_mm: 2.2
+  offset_page_mm: 8

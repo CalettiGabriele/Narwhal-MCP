@@ -1,10 +1,12 @@
-# Materiali: densità in kg/m3 (valori tipici, da validare con le schede del fornitore).
-# Servono a calcolare masse e distinta. Un materiale non elencato lascia la massa vuota: non si inventa.
+# Materiali: densità in kg/m3, modulo elastico e snervamento in MPa (valori TIPICI, da validare con le schede del fornitore
+# e con lo stato del materiale). Servono a masse, distinta e verifiche semplici di carico. Un valore assente non si inventa:
+# la massa o la verifica restano vuote.
+# Alluminio: lo snervamento indicato è del materiale base; nella zona termicamente alterata dalla saldatura è molto più basso.
 materials:
-  AH36:  {density_kg_m3: 7850, galvanic_group: acciaio}
-  S235:  {density_kg_m3: 7850, galvanic_group: acciaio}
-  316L:  {density_kg_m3: 7980, galvanic_group: inox}
-  304:   {density_kg_m3: 7930, galvanic_group: inox}
-  "5083": {density_kg_m3: 2660, galvanic_group: alluminio}
-  "6082": {density_kg_m3: 2700, galvanic_group: alluminio}
+  AH36:  {density_kg_m3: 7850, galvanic_group: acciaio, e_mpa: 206000, yield_mpa: 355}
+  S235:  {density_kg_m3: 7850, galvanic_group: acciaio, e_mpa: 210000, yield_mpa: 235}
+  316L:  {density_kg_m3: 7980, galvanic_group: inox, e_mpa: 193000, yield_mpa: 170}
+  304:   {density_kg_m3: 7930, galvanic_group: inox, e_mpa: 193000, yield_mpa: 205}
+  "5083": {density_kg_m3: 2660, galvanic_group: alluminio, e_mpa: 70000, yield_mpa: 125, welded_yield_mpa: 125}
+  "6082": {density_kg_m3: 2700, galvanic_group: alluminio, e_mpa: 70000, yield_mpa: 250, welded_yield_mpa: 115}
   Pb:    {density_kg_m3: 11340, galvanic_group: piombo}
