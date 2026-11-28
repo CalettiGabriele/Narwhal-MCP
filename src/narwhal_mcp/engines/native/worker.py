@@ -27,11 +27,12 @@ def main(argv: list[str]) -> int:
     op, inp, outp = argv[1], Path(argv[2]), Path(argv[3])
     try:
         args = json.loads(inp.read_text(encoding="utf-8"))
-        from . import ops_geom, ops_read
+        from . import ops_geom, ops_read, ops_tube
 
         root = Path(args["root"]) if "root" in args else None
         if op == "read":
-            fn = {"step": ops_read.read_step, "3dm": ops_read.read_3dm, "mesh": ops_read.read_mesh, "dxf": ops_read.read_dxf}[args["format"]]
+            fn = {"step": ops_read.read_step, "3dm": ops_read.read_3dm, "mesh": ops_read.read_mesh, "dxf": ops_read.read_dxf,
+                  "iges": ops_read.read_iges, "svg": ops_read.read_svg}[args["format"]]
             result = fn(Path(args["path"]), Path(args["derived_dir"]), args.get("units"))
         elif op == "describe":
             result = ops_geom.describe(root, args["objects"])
@@ -41,6 +42,30 @@ def main(argv: list[str]) -> int:
             result = ops_geom.view(root, args["objects"], args["look"], args["up"], args["hidden_lines"])
         elif op == "plate_info":
             result = ops_geom.plate_info(root, args["objects"])
+        elif op == "build_part":
+            from . import ops_build
+
+            result = ops_build.build_part(args["spec"], Path(args["path"]))
+        elif op == "sketch":
+            from ...drawing.sketch import vectorize
+
+            result = vectorize(args["path"], args.get("simplify_px"))
+        elif op == "contacts":
+            from . import ops_assembly
+
+            result = ops_assembly.contacts(root, args["objects"], args["tol"])
+        elif op == "plate_sections":
+            result = ops_geom.plate_sections(root, args["objects"])
+        elif op == "plate_views":
+            result = ops_geom.plate_views(root, args["objects"])
+        elif op == "face_signature":
+            result = ops_geom.face_signature(root, args["objects"])
+        elif op == "stations":
+            result = ops_geom.stations(root, args["objects"], args["axis"], args["positions"])
+        elif op == "mesh3d":
+            result = ops_geom.mesh3d(root, args["objects"], args["deflection"])
+        elif op == "tube_primitives":
+            result = ops_tube.primitives(root, args["objects"])
         elif op == "edges3d":
             result = ops_geom.edges3d(root, args["objects"], args["deflection"])
         elif op == "export_model":

@@ -229,7 +229,11 @@ def _mesh_feature_edges(mesh, xdir, up, angle_deg: float = 30.0):
 
 # --- pezzo piastra: faccia piana principale -----------------------------------------------------------------------------
 def plate_info(root: Path, objs: list[dict]) -> list[dict]:
-    """Per oggetto: normale uscente e area della faccia piana più grande, spessore stimato (volume / area) e se è una piastra."""
+    """Per oggetto: normale uscente e area della faccia piana più grande, spessore e se è una lamiera PIANA.
+
+    È piana se la faccia più grande ha di fronte facce parallele (normale opposta) di area simile, tutte alla stessa distanza,
+    e il volume vale area × distanza: così una lamiera piegata, a gradini o a spessore variabile non passa per piana (il suo
+    sviluppo non è la proiezione)."""
     from OCP.BRepAdaptor import BRepAdaptor_Surface
     from OCP.GeomAbs import GeomAbs_Plane
     from OCP.TopAbs import TopAbs_REVERSED
@@ -239,12 +243,12 @@ def plate_info(root: Path, objs: list[dict]) -> list[dict]:
         g = load(root, o)
         info = {"id": o["id"], "plate": False}
         if o["kind"] == "brep":
-            best = None
+            planes = []           # (area, normale uscente, punto del piano)
             for f in occ.explore(g, occ.FACE):
                 face = occ.as_face(f)
                 surf = BRepAdaptor_Surface(face)
                 if surf.GetType() == GeomAbs_Plane:
-                    n = surf.Plane().Axis().Direction()
+                    pl = surf.Plane()
                 else:   # piano rappresentato da una NURBS (tipico dei 3DM): controllo di planarità con tolleranza 0,01 mm
                     from OCP.BRep import BRep_Tool
                     from OCP.GeomLib import GeomLib_IsPlanarSurface
@@ -252,17 +256,45 @@ def plate_info(root: Path, objs: list[dict]) -> list[dict]:
                     chk = GeomLib_IsPlanarSurface(BRep_Tool.Surface_s(face), 1e-2)
                     if not chk.IsPlanar():
                         continue
-                    n = chk.Plan().Axis().Direction()
-                area = occ.props(face)["area_mm2"]
-                if best is None or area > best[0]:
-                    v = [n.X(), n.Y(), n.Z()]
-                    if face.Orientation() == TopAbs_REVERSED:
-                        v = [-c for c in v]
-                    best = (area, v)
+                    pl = chk.Plan()
+                n, loc = pl.Axis().Direction(), pl.Location()
+                v = [n.X(), n.Y(), n.Z()]
+                if face.Orientation() == TopAbs_REVERSED:
+                    v = [-c for c in v]
+                planes.append((occ.props(face)["area_mm2"], v, [loc.X(), loc.Y(), loc.Z()]))
+            best = None
+            for area, v, p in planes:
+                # a parità di area (le due facce di una lamiera) si guarda dalla faccia rivolta verso l'asse positivo
+                # dominante: la vista non risulta specchiata rispetto al modello
+                k = max(range(3), key=lambda i: abs(v[i]))
+                if best is None or area > best[0] * (1 + 1e-6) or (abs(area - best[0]) <= best[0] * 1e-6 and v[k] > 0 > best[1][k]):
+                    best = (area, v, p)
             d = occ.props(g)
             if best and d["volume_mm3"] > 0:
-                t = d["volume_mm3"] / best[0]
-                info.update(normal=best[1], face_area=best[0], thickness=t, plate=bool(t < 0.12 * math.sqrt(best[0])))
+                area, n, p0 = best
+                t = d["volume_mm3"] / area
+                info.update(normal=n, face_area=area, thickness=t, plane_point=p0)
+                opp = [(a, abs(sum((q[i] - p0[i]) * n[i] for i in range(3)))) for a, v, q in planes
+                       if sum(v[i] * n[i] for i in range(3)) < -0.999]
+                reason = None
+                if not opp:
+                    reason = "nessuna faccia parallela opposta alla faccia principale"
+                else:
+                    dists = [dd for _a, dd in opp]
+                    t_geom = max(dists)
+                    a_opp = sum(a for a, _d in opp)
+                    if t_geom <= 0 or max(dists) - min(dists) > max(0.01, 0.01 * t_geom):
+                        reason = "facce opposte a distanze diverse (lamiera a gradini o spessore variabile)"
+                    elif abs(a_opp - area) > 0.10 * area:
+                        reason = "facce opposte di area molto diversa (pieghe, bordi smussati o rinforzi solidali)"
+                    elif abs(d["volume_mm3"] - (area + a_opp) / 2 * t_geom) > 0.03 * d["volume_mm3"]:
+                        reason = "il volume non è area × spessore (pieghe o parti fuori piano)"
+                    else:
+                        info["thickness"] = t_geom
+                thin = info["thickness"] < 0.12 * math.sqrt(area)
+                info["plate"] = bool(thin and reason is None)
+                if thin and reason:
+                    info["not_flat_reason"] = reason
         out.append(info)
     return out
 
@@ -329,6 +361,212 @@ def tessellate(shape, deflection: float = 0.1):
     return np.array(verts), np.array(faces)
 
 
+def shaded_mesh(vertices, faces, angle_deg: float = 30.0):
+    """Normali per l'ombreggiatura di una mesh: lisce dove le facce che si incontrano in un vertice differiscono poco, piatte sugli
+    spigoli vivi. Ritorna (vertici, normali, indici) con i vertici separati per faccia (3 per triangolo)."""
+    tri = vertices[faces]                                           # (F, 3, 3)
+    fn = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    area = np.linalg.norm(fn, axis=1)
+    fn = fn / np.maximum(area, 1e-300)[:, None]
+    scale = max(float(np.ptp(vertices, axis=0).max()), 1e-9)
+    key = np.round(vertices / (scale * 1e-7)).astype(np.int64)      # vertici coincidenti = stesso punto
+    _, vid = np.unique(key, axis=0, return_inverse=True)
+    vid = vid.ravel()[faces]                                       # (F, 3)
+    n_v = int(vid.max()) + 1
+    acc = np.zeros((n_v, 3))
+    for k in range(3):
+        np.add.at(acc, vid[:, k], fn * area[:, None])
+    mean = acc / np.maximum(np.linalg.norm(acc, axis=1), 1e-300)[:, None]
+    worst = np.ones(n_v)
+    for k in range(3):
+        np.minimum.at(worst, vid[:, k], np.einsum("ij,ij->i", fn, mean[vid[:, k]]))
+    smooth = worst > math.cos(math.radians(angle_deg))
+    normals = np.where(smooth[vid][..., None], mean[vid], fn[:, None, :])     # (F, 3, 3)
+    return tri.reshape(-1, 3), normals.reshape(-1, 3), np.arange(3 * len(faces))
+
+
+def plate_view_vectors(normal) -> tuple[list[float], list[float]]:
+    """Direzione di sguardo e verticale per guardare una lamiera dalla sua normale (stessa regola dei servizi)."""
+    look = [-c for c in normal]
+    up = [0.0, 0.0, 1.0]
+    if abs(sum(a * b for a, b in zip(look, up))) > 0.95:
+        up = [0.0, 1.0, 0.0]
+    d = sum(a * b for a, b in zip(up, look))
+    up = [u - d * l for u, l in zip(up, look)]
+    n = math.sqrt(sum(c * c for c in up)) or 1.0
+    return look, [c / n for c in up]
+
+
+def plate_views(root: Path, objs: list[dict]) -> dict:
+    """In un solo processo: per ogni oggetto plate_info e, se è una lamiera piana, le polilinee visibili della faccia principale."""
+    out = {}
+    for o, info in zip(objs, plate_info(root, objs)):
+        lines = None
+        if info.get("plate"):
+            look, up = plate_view_vectors(info["normal"])
+            g = view(root, [o], look, up, False)
+            lines = [pl["points"] for pl in g["lines"].get("visible", [])]
+        out[o["id"]] = {"info": info, "polylines": lines}
+    return {"views": out}
+
+
+SECTION_DEPTHS = (0.1, 0.5, 0.9)     # frazioni di spessore sotto la faccia principale
+
+
+def plate_sections(root: Path, objs: list[dict]) -> dict:
+    """Per le lamiere piane: sezioni parallele alla faccia principale a 10%, 50% e 90% dello spessore, nel riferimento della vista
+    principale. Danno il contorno di taglio vero: uno smusso o una svasatura non diventano un foro, come può succedere con gli
+    spigoli visibili di una vista."""
+    out = {}
+    for o, info in zip(objs, plate_info(root, objs)):
+        depths = None
+        if info.get("plate"):
+            n, p0, t = info["normal"], info["plane_point"], info["thickness"]
+            look, up = plate_view_vectors(n)
+            depths = []
+            for f in SECTION_DEPTHS:
+                origin = [p0[i] - n[i] * t * f for i in range(3)]
+                res = section(root, [o], origin, n, look, up)
+                depths.append({"f": f, "regions": [{"exterior": r["exterior"], "holes": r["holes"]} for r in res["regions"]]})
+            info.update(_plate_footprint(load(root, o), n, p0, t, look, up))
+        out[o["id"]] = {"info": info, "depths": depths}
+    return {"sections": out}
+
+
+def _plate_footprint(shape, n, p0, t, look, up) -> dict:
+    """Impronta del solido vista lungo la normale: unione delle proiezioni dei triangoli rivolti verso la faccia principale.
+
+    Ogni linea perpendicolare alla lamiera che incontra materiale attraversa almeno una superficie rivolta in su: i buchi
+    dell'impronta sono quindi le zone in cui si vede da parte a parte (fori passanti veri, anche se due fori ciechi opposti
+    lasciano un diaframma tra le quote campionate). Restituisce anche l'area delle superfici fuori dai due piani della lamiera
+    (cave, scritte, smussi, fondi di fori ciechi) che non sono pareti verticali."""
+    import numpy as np
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+
+    _look, _up, xdir = axes(look, up)
+    bb = occ.bbox(shape)
+    size = max(bb[k + 3] - bb[k] for k in range(3))
+    v, f = tessellate(shape, max(0.005, min(0.05, size / 5000)))
+    if not len(f):
+        return {"footprint": None, "off_plane_mm2": 0.0}
+    T = v[f]
+    nv = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
+    area2 = np.linalg.norm(nv, axis=1)
+    keep = area2 > 1e-12
+    T, nv, area2 = T[keep], nv[keep], area2[keep]
+    cos = (nv @ np.array(n)) / area2
+    depth = (T.mean(axis=1) - np.array(p0)) @ np.array(n)          # 0 sulla faccia principale, -t sulla faccia opposta
+    on_planes = (np.abs(depth) < 1e-3 * max(t, 1.0)) | (np.abs(depth + t) < 1e-3 * max(t, 1.0))
+    off_plane = float((area2[(np.abs(cos) > 0.05) & ~on_planes] / 2).sum())
+    upward = T[cos > 0.05]
+    u = upward @ np.array(xdir)
+    w = upward @ np.array(_up)
+    polys = [Polygon(list(zip(a, b))) for a, b in zip(u, w)]
+    fp = unary_union([p for p in polys if p.is_valid and p.area > 0])
+    rings = [{"exterior": list(g.exterior.coords), "holes": [list(h.coords) for h in g.interiors]} for g in getattr(fp, "geoms", [fp]) if not g.is_empty]
+    return {"footprint": rings, "off_plane_mm2": off_plane}
+
+
+FACE_SIGNATURE_MAX = 4000
+
+
+def face_signature(root: Path, objs: list[dict]) -> dict:
+    """Per oggetto: [area, baricentro x, y, z] di ogni faccia del B-rep (None per mesh, curve o oltre FACE_SIGNATURE_MAX facce).
+    Serve a capire se due versioni hanno la stessa forma anche quando volume, area e ingombro coincidono (fori spostati)."""
+    out = {}
+    for o in objs:
+        if o["kind"] != "brep":
+            out[o["id"]] = None
+            continue
+        g = load(root, o)
+        sig = []
+        from OCP.BRepGProp import BRepGProp
+        from OCP.GProp import GProp_GProps
+
+        for f in occ.explore(g, occ.FACE):
+            face = occ.as_face(f)
+            gp = GProp_GProps()
+            BRepGProp.SurfaceProperties_s(face, gp, 1e-6, False)
+            c = gp.CentreOfMass()
+            m = gp.MatrixOfInertia()      # attorno al baricentro della faccia: distingue anche la stessa forma ruotata (ellisse a ±45°)
+            bb = occ.bbox(face)
+            sig.append([round(gp.Mass(), 4), round(c.X(), 4), round(c.Y(), 4), round(c.Z(), 4),
+                        *[round(bb[k + 3] - bb[k], 4) for k in range(3)],
+                        *[round(m.Value(i, j), 4) for i, j in ((1, 1), (2, 2), (3, 3), (1, 2), (1, 3), (2, 3))]])
+            if len(sig) > FACE_SIGNATURE_MAX:
+                sig = None
+                break
+        out[o["id"]] = sig
+    return {"signatures": out}
+
+
+def stations(root: Path, objs: list[dict], axis: int, positions: list[float]) -> dict:
+    """Sezioni trasversali a più posizioni lungo l'asse `axis` (0 = x, 1 = y): regioni in (u, v) per ciascuna."""
+    normal = [0.0, 0.0, 0.0]
+    normal[axis] = 1.0
+    look = [-c for c in normal]
+    out = []
+    for pos in positions:
+        origin = [0.0, 0.0, 0.0]
+        origin[axis] = pos
+        res = section(root, objs, origin, normal, look, [0, 0, 1])
+        out.append({"position": pos, "regions": [{"exterior": r["exterior"], "holes": r["holes"]} for r in res["regions"]]})
+    return {"stations": out}
+
+
+def mesh3d(root: Path, objs: list[dict], deflection) -> dict:
+    """Per oggetto: triangoli ombreggiabili {positions, normals, indices} (liste piatte, mm). I B-rep sono tassellati faccia per
+    faccia con le normali della superficie (spigoli netti tra le facce, curve lisce dentro); le mesh usano normali lisce solo
+    dove l'angolo tra le facce è piccolo. Le curve 2D non hanno triangoli."""
+    import trimesh
+    from OCP.BRep import BRep_Tool
+    from OCP.BRepLib import BRepLib_ToolTriangulatedShape
+    from OCP.BRepMesh import BRepMesh_IncrementalMesh
+    from OCP.TopAbs import TopAbs_REVERSED
+    from OCP.TopLoc import TopLoc_Location
+
+    out = {}
+    for o in objs:
+        g = load(root, o)
+        pos, nrm, idx, off = [], [], [], 0
+        if o["kind"] == "brep":
+            BRepMesh_IncrementalMesh(g, deflection[o["id"]] if isinstance(deflection, dict) else deflection, False, 0.5, True)
+            for f in occ.explore(g, occ.FACE):
+                face = occ.as_face(f)
+                loc = TopLoc_Location()
+                tri = BRep_Tool.Triangulation_s(face, loc)
+                if tri is None:
+                    continue
+                BRepLib_ToolTriangulatedShape.ComputeNormals_s(face, tri)
+                trsf = loc.Transformation()
+                rev = face.Orientation() == TopAbs_REVERSED
+                fp, fnm, fi = [], [], []
+                for i in range(1, tri.NbNodes() + 1):
+                    p = tri.Node(i).Transformed(trsf)
+                    n = tri.Normal(i).Transformed(trsf)
+                    fp.append((p.X(), p.Y(), p.Z()))
+                    fnm.append((n.X(), n.Y(), n.Z()))
+                for i in range(1, tri.NbTriangles() + 1):
+                    a, b, c = tri.Triangle(i).Get()
+                    fi.append((a - 1, c - 1, b - 1) if rev else (a - 1, b - 1, c - 1))
+                fp, fnm, fi = np.array(fp), np.array(fnm), np.array(fi)
+                # le normali devono concordare con l'orientamento dei triangoli (verso l'esterno del solido)
+                t = fp[fi]
+                geo = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+                if np.einsum("ij,ij->", geo, fnm[fi].mean(axis=1)) < 0:
+                    fnm = -fnm
+                pos += fp.ravel().tolist()
+                nrm += fnm.ravel().tolist()
+                idx += (fi + off).ravel().tolist()
+                off += len(fp)
+        elif o["kind"] == "mesh":
+            v, n, i = shaded_mesh(np.asarray(g.vertices, float), np.asarray(g.faces, int))
+            pos, nrm, idx = v.ravel().tolist(), n.ravel().tolist(), i.ravel().tolist()
+        out[o["id"]] = {"positions": [round(x, 3) for x in pos], "normals": [round(x, 4) for x in nrm], "indices": idx}
+    return {"meshes": out}
+
+
 def export_model(root: Path, objs: list[dict], fmt: str, path: Path) -> dict:
     import trimesh
 
@@ -356,7 +594,11 @@ def export_model(root: Path, objs: list[dict], fmt: str, path: Path) -> dict:
         if w.Write(str(path)) != IFSelect_RetDone:
             raise ValueError("Scrittura STEP fallita")
         return {"files": [str(path)], "warnings": warnings}
-    if fmt in ("stl", "obj"):
+    if fmt in ("3mf", "glb", "iges", "3dm"):
+        from .ops_write import WRITERS
+
+        return WRITERS[fmt](root, objs, path)
+    if fmt in ("stl", "obj", "ply"):
         meshes = []
         for o in objs:
             g = load(root, o)
@@ -372,4 +614,4 @@ def export_model(root: Path, objs: list[dict], fmt: str, path: Path) -> dict:
             raise ValueError("Nessuna geometria 3D da esportare")
         trimesh.util.concatenate(meshes).export(str(path))
         return {"files": [str(path)], "warnings": warnings}
-    raise ValueError(f"Formato di modello non supportato: {fmt} (STEP, STL, OBJ; gli altri sono previsti in Fase 2)")
+    raise ValueError(f"Formato di modello non supportato: {fmt} (step, iges, stl, obj, ply, 3mf, glb, 3dm)")

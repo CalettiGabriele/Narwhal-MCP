@@ -185,17 +185,51 @@ def read_3dm(path: Path, derived_dir: Path, units: str | None = None) -> dict:
 
 
 # --- STL / OBJ ------------------------------------------------------------------------------------------------------
+def _scene_meshes(loaded, fallback_name: str):
+    """Mesh di un file caricato da trimesh, con le trasformazioni dei nodi applicate (glTF, 3MF)."""
+    import trimesh
+
+    if not hasattr(loaded, "geometry"):
+        return [(fallback_name, loaded)]
+    out = []
+    graph = loaded.graph
+    for node in graph.nodes_geometry:
+        transform, gname = graph[node]
+        m = loaded.geometry[gname]
+        if isinstance(m, trimesh.Trimesh):
+            m = m.copy()
+            m.apply_transform(transform)
+            out.append((str(gname) if node == gname else f"{gname} ({node})", m))
+    return out or list(loaded.geometry.items())
+
+
 def read_mesh(path: Path, derived_dir: Path, units: str | None = None) -> dict:
     import trimesh
 
     src = derived_dir.name
     derived_dir.mkdir(parents=True, exist_ok=True)
-    loaded = trimesh.load(str(path), force=None)
-    geoms = dict(loaded.geometry) if hasattr(loaded, "geometry") else {path.stem: loaded}
-    factor = UNIT_TO_MM.get((units or "Millimeters").capitalize(), 1.0)
-    warnings = [] if units else ["Il formato non contiene le unità: assunti mm (usa il parametro units per cambiarle)"]
+    ext = path.suffix.lower()
+    warnings: list[str] = []
+    file_unit = None
+    if ext == ".3mf":
+        from . import threemf
+
+        found, file_unit, w3 = threemf.load(path)
+        warnings += w3
+        meshes = found
+    else:
+        meshes = _scene_meshes(trimesh.load(str(path), force=None), path.stem)
+        if ext in (".gltf", ".glb"):
+            file_unit = "Meters"       # per specifica glTF le unità sono metri
+    unit = (units.capitalize() if units else file_unit)
+    if unit is None:
+        unit = "Millimeters"
+        warnings.append("Il formato non contiene le unità: assunti mm (usa il parametro units per cambiarle)")
+    elif not units and file_unit:
+        warnings.append(f"Unità del formato ({file_unit}) convertite in mm")
+    factor = UNIT_TO_MM.get(unit, 1.0)
     objs, n = [], 0
-    for name, m in geoms.items():
+    for name, m in meshes:
         if not isinstance(m, trimesh.Trimesh) or len(m.faces) == 0:
             continue
         n += 1
@@ -205,7 +239,7 @@ def read_mesh(path: Path, derived_dir: Path, units: str | None = None) -> dict:
         b = m.bounds
         objs.append(_obj(src, n, name=str(name), layer="", type_="Mesh", kind="mesh", fidelity="mesh", attrs={},
                          bbox=[*map(float, b[0]), *map(float, b[1])], gfile=f"{src}/{n:04d}.ply"))
-    health = _health(objs, {"format": path.suffix.lower().lstrip("."),
+    health = _health(objs, {"format": ext.lstrip("."),
                             "non_watertight": sum(1 for o in objs if not _watertight(derived_dir / Path(o["geometry_file"]).name))})
     warnings.append("Mesh: fedeltà 'mesh' (sezioni e viste approssimate, linee nascoste non calcolate)")
     return {"objects": objs, "units": "mm", "warnings": warnings, "health": health}
@@ -259,3 +293,105 @@ def read_dxf(path: Path, derived_dir: Path, units: str | None = None) -> dict:
         objs.append(_obj(src, n, name=layer, layer=layer, type_="Curve", kind="curve2d", fidelity="exact", attrs={},
                          bbox=[min(xs), min(ys), 0.0, max(xs), max(ys), 0.0], gfile=f"{src}/{n:04d}.json"))
     return {"objects": objs, "units": "mm", "warnings": warnings, "health": _health(objs, {"format": "dxf", "file_units": unit})}
+
+
+# --- IGES -----------------------------------------------------------------------------------------------------------
+def read_iges(path: Path, derived_dir: Path, units: str | None = None) -> dict:
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_Sewing
+    from OCP.IFSelect import IFSelect_RetDone
+    from OCP.IGESControl import IGESControl_Reader
+    from OCP.TopAbs import TopAbs_FACE, TopAbs_SHELL
+
+    src = derived_dir.name
+    derived_dir.mkdir(parents=True, exist_ok=True)
+    rd = IGESControl_Reader()
+    if rd.ReadFile(str(path)) != IFSelect_RetDone:
+        raise ValueError("File IGES non leggibile")
+    rd.TransferRoots()
+    shape = rd.OneShape()
+    warnings: list[str] = []
+    if units:
+        warnings.append("IGES: le unità sono quelle del file (convertite in mm dal lettore): il parametro units è ignorato")
+    parts = list(occ.explore(shape, occ.SOLID))
+    kind = "Brep"
+    if not parts:
+        faces = list(occ.explore(shape, TopAbs_FACE))
+        if not faces:
+            raise ValueError("Il file IGES non contiene superfici né solidi")
+        sew = BRepBuilderAPI_Sewing(1e-3)
+        sew.Add(shape)
+        sew.Perform()
+        sewn = sew.SewedShape()
+        parts = list(occ.explore(sewn, occ.SOLID)) or list(occ.explore(sewn, TopAbs_SHELL)) or faces
+        kind = "Surface"
+        warnings.append("IGES: solo superfici (nessun solido): volume, massa, sezioni e sviluppo richiedono solidi: "
+                        "chiudi i gusci o esporta in STEP con solidi")
+    objs = []
+    for n, part in enumerate(parts, 1):
+        occ.write_brep(part, derived_dir / f"{n:04d}.brep")
+        name = path.stem if len(parts) == 1 else f"{path.stem}#{n}"
+        objs.append(_obj(src, n, name=name, layer="", type_=kind, kind="brep", fidelity="exact", attrs={}, bbox=occ.bbox(part),
+                         gfile=f"{src}/{n:04d}.brep"))
+    return {"objects": objs, "units": "mm", "warnings": warnings, "health": _health(objs, {"format": "iges"})}
+
+
+# --- SVG ------------------------------------------------------------------------------------------------------------
+INKSCAPE_LABEL = "{http://www.inkscape.org/namespaces/inkscape}label"
+PX_TO_MM = 25.4 / 96.0
+SVG_STEP_MM = 0.5       # lunghezza massima del segmento con cui si approssimano archi e curve
+
+
+def read_svg(path: Path, derived_dir: Path, units: str | None = None) -> dict:
+    from svgelements import SVG, Group, Path as SPath, Shape
+
+    src = derived_dir.name
+    derived_dir.mkdir(parents=True, exist_ok=True)
+    warnings: list[str] = []
+    if units:
+        warnings.append("SVG: le unità vengono dalla dimensione del documento (96 px = 1 pollice): il parametro units è ignorato")
+    svg = SVG.parse(str(path), reify=True)
+    by_layer: dict[str, list[list[list[float]]]] = {}
+    ignored: dict[str, int] = {}
+
+    def point(p):
+        return [float(p.x) * PX_TO_MM, -float(p.y) * PX_TO_MM]       # asse Y verso l'alto, come nel CAD
+
+    def walk(node, layer: str) -> None:
+        for el in node:
+            if isinstance(el, Group):
+                walk(el, el.values.get(INKSCAPE_LABEL) or el.values.get("id") or layer)
+                continue
+            if not isinstance(el, Shape):
+                ignored[type(el).__name__] = ignored.get(type(el).__name__, 0) + 1
+                continue
+            for sub in SPath(el).as_subpaths():
+                sp = SPath(sub)
+                pts: list = []
+                for seg in sp:
+                    kind = type(seg).__name__
+                    if kind == "Move":
+                        pts.append(point(seg.end))
+                    elif kind in ("Line", "Close"):
+                        if seg.end is not None:
+                            pts.append(point(seg.end))
+                    else:       # curve e archi: campionamento con passo massimo SVG_STEP_MM
+                        steps = max(8, min(400, int(float(seg.length()) * PX_TO_MM / SVG_STEP_MM)))
+                        pts.extend(point(seg.point(k / steps)) for k in range(1, steps + 1))
+                if len(pts) >= 2:
+                    by_layer.setdefault(layer or "SVG", []).append(pts)
+
+    walk(svg, "SVG")
+    if ignored:
+        warnings.append("Elementi SVG ignorati (solo tracciati vettoriali): " + ", ".join(f"{k}×{v}" for k, v in sorted(ignored.items())))
+    objs, n = [], 0
+    for layer, lines in sorted(by_layer.items()):
+        n += 1
+        (derived_dir / f"{n:04d}.json").write_text(json.dumps({"polylines": lines}), encoding="utf-8")
+        xs = [p[0] for pl in lines for p in pl]
+        ys = [p[1] for pl in lines for p in pl]
+        objs.append(_obj(src, n, name=layer, layer=layer, type_="Curve", kind="curve2d", fidelity="exact", attrs={},
+                         bbox=[min(xs), min(ys), 0.0, max(xs), max(ys), 0.0], gfile=f"{src}/{n:04d}.json"))
+    if not objs:
+        warnings.append("Il file SVG non contiene tracciati")
+    warnings.append("SVG: curve approssimate con segmenti da 0,5 mm al massimo; stile, testo e immagini ignorati")
+    return {"objects": objs, "units": "mm", "warnings": warnings, "health": _health(objs, {"format": "svg"})}

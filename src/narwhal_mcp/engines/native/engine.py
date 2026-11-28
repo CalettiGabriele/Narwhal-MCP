@@ -48,7 +48,10 @@ READERS = [
     NativeReader("STEP", "step", (".step", ".stp"), {"brep", "metadata", "units", "layers"}),
     NativeReader("Rhino 3DM", "3dm", (".3dm",), {"brep", "mesh", "metadata", "units", "layers"}),
     NativeReader("STL/OBJ", "mesh", (".stl", ".obj"), {"mesh"}),
+    NativeReader("3MF/PLY/glTF", "mesh", (".3mf", ".ply", ".gltf", ".glb"), {"mesh", "units"}),
+    NativeReader("IGES", "iges", (".igs", ".iges"), {"brep"}),
     NativeReader("DXF", "dxf", (".dxf",), {"curve2d", "units", "layers"}),
+    NativeReader("SVG", "svg", (".svg",), {"curve2d", "units", "layers"}),
 ]
 
 
@@ -80,6 +83,33 @@ class NativeEngine:
 
     def plate_info(self, objs, derived_dir: Path) -> list[dict]:
         return run_worker("plate_info", {"root": str(derived_dir), "objects": self._objs(objs)})
+
+    def vectorize_sketch(self, path: Path, simplify_px: float | None = None) -> dict:
+        return run_worker("sketch", {"path": str(path), "simplify_px": simplify_px})
+
+    def contacts(self, objs, derived_dir: Path, tol: float = 0.05) -> list[dict]:
+        return run_worker("contacts", {"root": str(derived_dir), "objects": self._objs(objs), "tol": tol})["contacts"]
+
+    def plate_sections(self, objs, derived_dir: Path) -> dict:
+        return run_worker("plate_sections", {"root": str(derived_dir), "objects": self._objs(objs)})["sections"]
+
+    def plate_views(self, objs, derived_dir: Path) -> dict:
+        return run_worker("plate_views", {"root": str(derived_dir), "objects": self._objs(objs)})["views"]
+
+    def face_signature(self, objs, derived_dir: Path) -> dict:
+        return run_worker("face_signature", {"root": str(derived_dir), "objects": self._objs(objs)})["signatures"]
+
+    def stations(self, objs, derived_dir: Path, axis: int, positions: list[float]) -> list[dict]:
+        return run_worker("stations", {"root": str(derived_dir), "objects": self._objs(objs), "axis": axis, "positions": positions})["stations"]
+
+    def mesh3d(self, objs, derived_dir: Path, deflection: float = 0.5) -> dict:
+        return run_worker("mesh3d", {"root": str(derived_dir), "objects": self._objs(objs), "deflection": deflection})["meshes"]
+
+    def build_part(self, spec: dict, path: Path) -> dict:
+        return run_worker("build_part", {"spec": spec, "path": str(path)})
+
+    def tube_primitives(self, objs, derived_dir: Path) -> list[dict]:
+        return run_worker("tube_primitives", {"root": str(derived_dir), "objects": self._objs(objs)})
 
     def edges3d(self, objs, derived_dir: Path, deflection: float = 0.5) -> dict:
         return run_worker("edges3d", {"root": str(derived_dir), "objects": self._objs(objs), "deflection": deflection})["edges"]
