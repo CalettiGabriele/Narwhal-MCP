@@ -12,7 +12,11 @@ from shapely.ops import polygonize, unary_union
 ROUND = 1   # decimali delle quote in tabella
 
 
-def _loops(polylines) -> tuple[Polygon | None, list[Polygon]]:
+TABLE_MIN_AREA = 1.0         # mm²: sotto, un'apertura non entra nella tabella fori della tavola
+PRODUCTION_MIN_AREA = 0.01   # mm²: sotto (0,1 × 0,1 mm), è rumore della discretizzazione, non geometria del pezzo
+
+
+def _loops(polylines, min_area: float = TABLE_MIN_AREA) -> tuple[Polygon | None, list[Polygon]]:
     """(profilo esterno, aperture interne) dalle polilinee visibili della vista."""
     segs = [LineString(pl) for pl in polylines if len(pl) >= 2]
     if not segs:
@@ -22,10 +26,16 @@ def _loops(polylines) -> tuple[Polygon | None, list[Polygon]]:
         return None, []
     outer = max(faces, key=lambda p: Polygon(p.exterior).area)
     outer_fill = Polygon(outer.exterior)
-    inner = [p for p in faces if p is not outer and outer_fill.contains(p.representative_point()) and p.area > 1.0]
+    inner = [p for p in faces if p is not outer and outer_fill.contains(p.representative_point()) and p.area > min_area]
     # una faccia di polygonize che copre un foro è la faccia del foro stesso: va tenuta; quelle annidate in un'altra no
     inner = [p for p in inner if not any(q is not p and Polygon(q.exterior).contains(p.representative_point()) and Polygon(q.exterior).area > Polygon(p.exterior).area for q in inner)]
     return outer_fill, [Polygon(p.exterior) for p in inner]
+
+
+def contours(polylines, min_area: float = PRODUCTION_MIN_AREA) -> tuple[Polygon | None, list[Polygon]]:
+    """(profilo esterno, aperture interne) come poligoni nelle coordinate della vista: serve allo sviluppo della lamiera, quindi
+    conserva anche le aperture minuscole che la tabella fori della tavola trascura (chi chiama le segnala)."""
+    return _loops(polylines, min_area)
 
 
 def _circle(poly: Polygon) -> tuple[float, float, float] | None:
@@ -38,6 +48,11 @@ def _circle(poly: Polygon) -> tuple[float, float, float] | None:
     if mean <= 0 or (max(r) - min(r)) > 0.04 * mean:
         return None
     return c.x, c.y, 2.0 * mean
+
+
+def as_circle(poly: Polygon) -> tuple[float, float, float] | None:
+    """(cx, cy, d) se il contorno discretizzato è un cerchio, altrimenti None."""
+    return _circle(poly)
 
 
 def _rect(poly: Polygon) -> tuple[float, float, float, float] | None:
@@ -183,3 +198,95 @@ def summary(holes: list[dict]) -> str:
     if free:
         parts.append(f"{free}× forma libera")
     return ", ".join(parts) or "nessun foro interno"
+
+
+# --- dettagli del contorno: raggi di raccordo e smussi -------------------------------------------------------------------
+ARC_TURN_MAX = 35.0       # gradi: oltre, un vertice è uno spigolo (o uno smusso), non un tratto di arco discretizzato
+CHAMFER_TURN = (20.0, 70.0)
+
+
+def fit_circle(points) -> tuple[float, float, float, float] | None:
+    """Cerchio ai minimi quadrati: (cx, cy, r, scarto massimo) o None se i punti sono meno di 3."""
+    import numpy as np
+
+    if len(points) < 3:
+        return None
+    P = np.asarray(points, float)
+    A = np.c_[2 * P[:, 0], 2 * P[:, 1], np.ones(len(P))]
+    sol, *_ = np.linalg.lstsq(A, (P ** 2).sum(axis=1), rcond=None)
+    r = math.sqrt(max(sol[2] + sol[0] ** 2 + sol[1] ** 2, 0.0))
+    if r <= 0:
+        return None
+    err = float(np.abs(np.hypot(P[:, 0] - sol[0], P[:, 1] - sol[1]) - r).max())
+    return float(sol[0]), float(sol[1]), r, err
+
+
+def _turn(d0, d1) -> float:
+    """Angolo (gradi, con segno: positivo a sinistra) tra due direzioni consecutive."""
+    return math.degrees(math.atan2(d0[0] * d1[1] - d0[1] * d1[0], d0[0] * d1[0] + d0[1] * d1[1]))
+
+
+def _line_cross(p, d, q, e):
+    den = d[0] * e[1] - d[1] * e[0]
+    if abs(den) < 1e-12:
+        return None
+    t = ((q[0] - p[0]) * e[1] - (q[1] - p[1]) * e[0]) / den
+    return (p[0] + d[0] * t, p[1] + d[1] * t)
+
+
+def corner_features(outer: Polygon) -> list[dict]:
+    """Raccordi (archi tra due lati, sotto 150°) e smussi (un lato corto tra due svolte di 20-70°) sul contorno esterno.
+
+    Ogni elemento: {kind: 'raggio'|'smusso', text, x, y (punto sul contorno), nx, ny (normale verso l'esterno)}.
+    Le tacche sul bordo (archi di 150° e oltre) restano nella tabella dei fori."""
+    ring = outer.simplify(0.01, preserve_topology=True).exterior
+    pts = list(ring.coords)[:-1]
+    if not ring.is_ccw:
+        pts.reverse()
+    n = len(pts)
+    if n < 4:
+        return []
+    L = [math.dist(pts[i], pts[(i + 1) % n]) for i in range(n)]
+    D = [((pts[(i + 1) % n][0] - pts[i][0]) / max(L[i], 1e-12), (pts[(i + 1) % n][1] - pts[i][1]) / max(L[i], 1e-12)) for i in range(n)]
+    T = [_turn(D[i - 1], D[i]) for i in range(n)]            # svolta al vertice i (tra il lato i-1 e il lato i)
+    perim = sum(L)
+    out: list[dict] = []
+    arc_like = [0.3 < abs(T[i]) < ARC_TURN_MAX and max(L[i - 1], L[i]) < 0.08 * perim for i in range(n)]
+    # partenza da un vertice che non è arco, così nessuna sequenza viene spezzata a metà
+    start = next((i for i in range(n) if not arc_like[i]), None)
+    if start is not None:
+        i, seen = start, 0
+        while seen < n:
+            if arc_like[i % n]:
+                run = [i % n]
+                while seen < n and arc_like[(i + 1) % n] and (T[(i + 1) % n] > 0) == (T[run[0]] > 0):
+                    i += 1
+                    seen += 1
+                    run.append(i % n)
+                sweep = sum(T[k] for k in run)
+                arc_pts = [pts[k] for k in run]
+                fit = fit_circle(arc_pts) if len(run) >= 3 else None
+                if fit and 10.0 <= abs(sweep) < 150.0 and fit[3] <= 0.02 * fit[2] + 0.05:
+                    m = arc_pts[len(arc_pts) // 2]
+                    nx, ny = (m[0] - fit[0]) / fit[2], (m[1] - fit[1]) / fit[2]
+                    if sweep < 0:                    # raccordo concavo: l'esterno è dalla parte opposta al centro
+                        nx, ny = -nx, -ny
+                    out.append({"kind": "raggio", "r": round(fit[2], 1), "text": f"R{fit[2]:.1f}".replace(".0", ""),
+                                "x": m[0], "y": m[1], "nx": nx, "ny": ny})
+            i += 1
+            seen += 1
+    for i in range(n):
+        j = (i + 1) % n                              # lato i da pts[i] a pts[j]
+        if not (CHAMFER_TURN[0] <= abs(T[i]) <= CHAMFER_TURN[1] and CHAMFER_TURN[0] <= abs(T[j]) <= CHAMFER_TURN[1]):
+            continue
+        if (T[i] > 0) != (T[j] > 0) or L[i] >= 0.25 * min(L[i - 1], L[j]):
+            continue
+        corner = _line_cross(pts[i], D[i - 1], pts[j], D[j])
+        if corner is None:
+            continue
+        a, b = math.dist(corner, pts[i]), math.dist(corner, pts[j])
+        text = (f"{a:.1f}×45°" if abs(a - b) <= 0.02 * max(a, b) + 0.05 and abs(abs(T[i]) - 45) < 3 else f"{a:.1f}×{b:.1f}").replace(".0", "")
+        mx, my = (pts[i][0] + pts[j][0]) / 2, (pts[i][1] + pts[j][1]) / 2
+        nx, ny = D[i][1], -D[i][0]                   # contorno antiorario: l'esterno è a destra del verso di percorrenza
+        out.append({"kind": "smusso", "a": round(a, 1), "b": round(b, 1), "text": text, "x": mx, "y": my, "nx": nx, "ny": ny})
+    return out
