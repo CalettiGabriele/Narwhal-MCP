@@ -14,7 +14,7 @@ from .hatch import PATTERNS, hatch_lines
 from .scene import Scene
 
 # margini attorno al disegno dentro il riquadro di una vista (mm di carta): spazio per quote e didascalia
-PAD_L, PAD_R, PAD_B, PAD_T = 24.0, 4.0, 30.0, 4.0
+PAD_L, PAD_R, PAD_B, PAD_T = 24.0, 16.0, 30.0, 16.0   # sopra e a destra: catene dei rinforzi e richiami di raggi/smussi
 BOM_WEIGHTS = {"codice": 0.20, "descrizione": 0.28, "spessore_mm": 0.10, "materiale": 0.14, "qta": 0.09, "massa_kg": 0.19}
 BOM_LABELS = {"codice": "CODICE", "descrizione": "DESCRIZIONE", "spessore_mm": "SP. mm", "materiale": "MATERIALE",
               "qta": "Q.TÀ", "massa_kg": "MASSA kg"}
@@ -53,7 +53,8 @@ def _arrow(scene: Scene, x: float, y: float, dx: float, dy: float, size: float =
 
 
 def _draw_dim(scene: Scene, a: tuple, b: tuple, side: str, offset: float, text_h: float, ref_label: str | None, value_mm: float) -> None:
-    """Quota lineare orizzontale ('bottom') o verticale ('left') tra i punti carta a e b, con linea a distanza `offset`."""
+    """Quota lineare tra i punti carta a e b, con la linea a distanza `offset`: orizzontale sotto ('bottom') o sopra ('top'),
+    verticale a sinistra ('left') o a destra ('right')."""
     if side == "bottom":
         y = min(a[1], b[1]) - offset
         scene.line("quote", [(a[0], a[1]), (a[0], y - 1.5)])
@@ -64,6 +65,22 @@ def _draw_dim(scene: Scene, a: tuple, b: tuple, side: str, offset: float, text_h
         scene.text("quote", (x0 + x1) / 2, y + 0.8, text_h, _fmt(value_mm), anchor="center")
         if ref_label:
             scene.text("quote", a[0], y - text_h - 1.2, text_h * 0.8, ref_label, anchor="center")
+    elif side == "top":
+        y = max(a[1], b[1]) + offset
+        scene.line("quote", [(a[0], a[1]), (a[0], y + 1.5)])
+        scene.line("quote", [(b[0], b[1]), (b[0], y + 1.5)])
+        x0, x1 = sorted((a[0], b[0]))
+        scene.line("quote", [(x0, y), (x1, y)])
+        _arrow(scene, x0, y, 1, 0); _arrow(scene, x1, y, -1, 0)
+        scene.text("quote", (x0 + x1) / 2, y + 0.8, text_h, _fmt(value_mm), anchor="center")
+    elif side == "right":
+        x = max(a[0], b[0]) + offset
+        scene.line("quote", [(a[0], a[1]), (x + 1.5, a[1])])
+        scene.line("quote", [(b[0], b[1]), (x + 1.5, b[1])])
+        y0, y1 = sorted((a[1], b[1]))
+        scene.line("quote", [(x, y0), (x, y1)])
+        _arrow(scene, x, y0, 0, 1); _arrow(scene, x, y1, 0, -1)
+        scene.text("quote", x + text_h + 0.4, (y0 + y1) / 2, text_h, _fmt(value_mm), rotation=90, anchor="center")
     else:
         x = min(a[0], b[0]) - offset
         scene.line("quote", [(a[0], a[1]), (x - 1.5, a[1])])
@@ -86,12 +103,12 @@ def _transform(item: DrawingItem, placed: PlacedView):
 
 def compose_sheet(sheet: Sheet, items: dict[str, DrawingItem], *, rules: dict, refs: dict, attrs: dict[str, dict],
                   bom_rows: list[dict] | None = None, bom_columns: list[str] | None = None,
-                  bozza_footer: str = "BOZZA") -> tuple[Scene, dict]:
+                  bozza_footer: str = "BOZZA", layers: dict[str, str] | None = None) -> tuple[Scene, dict]:
     W, H = sheet.page["width"], sheet.page["height"]
     m, strip, tbh = sheet.margin, sheet.strip_width, sheet.title_block_height
     sx0 = W - m - strip
     sc = Scene(W, H)
-    report = {"hatched": 0, "labelled": 0, "dimensioned": 0, "notes": []}
+    report = {"hatched": 0, "labelled": 0, "dimensioned": 0, "details": 0, "notes": []}
 
     # --- cornice, striscia laterale, cartiglio ---------------------------------------------------------------------
     sc.rect("cornice", m, m, W - m, H - m)
@@ -132,7 +149,7 @@ def compose_sheet(sheet: Sheet, items: dict[str, DrawingItem], *, rules: dict, r
         sc.text("testo", placed.rect[0] + PAD_L, placed.rect[1] + 3.0, 3.0, fit_text(placed.caption or item.label, max(placed.rect[2] - placed.rect[0] - PAD_L, 45.0), 3.0))
 
         if item.kind == "section":
-            _annotate_section(sc, sheet, item, placed, xf, rules, refs, attrs, pieces_max, report)
+            _annotate_section(sc, sheet, item, placed, xf, rules, refs, attrs, pieces_max, report, layers or {})
         elif "quote" in sheet.annotations:
             _annotate_view(sc, item, placed, xf, bb, rules, report)
 
@@ -178,6 +195,9 @@ def compose_sheet(sheet: Sheet, items: dict[str, DrawingItem], *, rules: dict, r
                 sc.text("quote", cx + off, cy + (0.8 if h["kind"] == "circle" else -3.0), 1.8, text)
             else:
                 sc.text("quote", cx, cy - 0.9, 1.8, text, anchor="center")
+        if "quote" in sheet.annotations:
+            outer, _inner = holelib.contours([pl.points for pl in item.geometry.lines.get("visible", [])])
+            _detail_dims(sc, res, outer, xf, placed.scale, rules.get("dettagli") or {}, report)
         report["notes"].extend(res["warnings"])
         report["holes"] = holelib.summary(res["holes"])
         report["hole_count"] = len(res["holes"])
@@ -261,7 +281,7 @@ def _draw_hole_table(sc: Scene, rows: list[dict], x0: float, y: float, x1: float
     return y
 
 
-def _annotate_section(sc, sheet, item, placed, xf, rules, refs, attrs, pieces_max, report):
+def _annotate_section(sc, sheet, item, placed, xf, rules, refs, attrs, pieces_max, report, layers=None):
     geo = item.geometry
     groups: dict[str, list] = {}
     for r in geo.regions:
@@ -308,6 +328,7 @@ def _annotate_section(sc, sheet, item, placed, xf, rules, refs, attrs, pieces_ma
             uc = sum(cx[i] * xdir[i] for i in range(3))
             vc = sum(cx[i] * vdir[i] for i in range(3))
             _draw_dims(sc, dims, uc, vc, xf, placed.scale, quote_cfg, report)
+        _stiffener_chain(sc, groups, attrs, layers or {}, xf, rules, report, item.id)
 
 
 def _draw_dims(sc, dims, uc, vc, xf, scale, cfg, report):
@@ -330,6 +351,108 @@ def _annotate_view(sc, item, placed, xf, bb, rules, report):
     _draw_dim(sc, a, b, "bottom", off0, h, None, bb[2] - bb[0])
     _draw_dim(sc, a, c, "left", off0, h, None, bb[3] - bb[1])
     report["dimensioned"] += 2
+
+
+# --- quote di dettaglio -----------------------------------------------------------------------------------------------------
+def _leader(sc: Scene, x: float, y: float, nx: float, ny: float, text: str, h: float) -> None:
+    """Richiamo: dal punto sul pezzo verso l'esterno, gomito orizzontale e testo."""
+    ex, ey = x + nx * 7.0, y + ny * 7.0
+    right = nx >= 0
+    sc.line("quote", [(x, y), (ex, ey), (ex + (4.0 if right else -4.0), ey)])
+    _arrow(sc, x, y, -nx, -ny, size=1.4)
+    sc.text("quote", ex + (4.8 if right else -4.8 - CHAR_W * h * len(text)), ey - h / 2.5, h, text)
+
+
+def _detail_dims(sc: Scene, res: dict, outer, xf, scale: float, cfg: dict, report: dict) -> None:
+    """Vista principale di una lamiera: dimensioni delle aperture (non dei fori tondi, già in tabella) e richiami di raggi e smussi."""
+    h = float(cfg.get("height_page_mm", 2.0))
+    min_paper = float(cfg.get("min_opening_page_mm", 8.0))
+    max_openings = int(cfg.get("max_openings", 8))
+    u0, v0 = res["origin"]
+    openings = sorted((o for o in res["holes"] if o["kind"] in ("rect", "slot", "free")), key=lambda o: -o["w"] * o["h"])
+    drawn = 0
+    for o in openings:
+        if drawn >= max_openings:
+            report["notes"].append(f"{len(openings) - drawn} aperture quotate solo in tabella (oltre {max_openings})")
+            break
+        a = xf(u0 + o["x"], v0 + o["y"])
+        b = xf(u0 + o["x"] + o["w"], v0 + o["y"])
+        c = xf(u0 + o["x"], v0 + o["y"] + o["h"])
+        if b[0] - a[0] < min_paper or c[1] - a[1] < min_paper:
+            continue
+        _draw_dim(sc, c, (b[0], c[1]), "top", 3.0, h, None, o["w"])
+        _draw_dim(sc, (b[0], a[1]), (b[0], c[1]), "right", 3.0, h, None, o["h"])
+        sc.text("quote", (a[0] + b[0]) / 2, (a[1] + c[1]) / 2 - h / 2, h, o["id"] + (" ≈" if o["kind"] == "free" else ""), anchor="center")
+        report["details"] += 2
+        drawn += 1
+    if outer is None:
+        return
+    feats = holelib.corner_features(outer)
+    by_text: dict[str, list[dict]] = {}
+    for f in feats:
+        by_text.setdefault(f["text"], []).append(f)
+    for text, group in by_text.items():
+        f = group[0]
+        x, y = xf(f["x"], f["y"])
+        _leader(sc, x, y, f["nx"], f["ny"], (f"{len(group)}× " if len(group) > 1 else "") + text, h)
+        report["details"] += 1
+    if feats:
+        report["corners"] = ", ".join((f"{len(g)}× " if len(g) > 1 else "") + t for t, g in by_text.items())
+
+
+def _stiffener_chain(sc: Scene, groups: dict, attrs: dict, layers: dict, xf, rules: dict, report: dict, item_id: str) -> None:
+    """Catene di quote tra gli assi dei rinforzi tagliati dalla sezione.
+
+    Un rinforzo tagliato è sottile in una direzione: chi è sottile lungo u (ordinate in pianta) dà una catena orizzontale,
+    chi è sottile lungo v (longitudinali in sezione trasversale) una verticale. Rinforzi sullo stesso asse contano una volta."""
+    cfg = rules.get("rinforzi") or {}
+    tipi = {t.lower() for t in cfg.get("tipo_elemento") or []}
+    tokens = [t.lower() for t in cfg.get("layer") or []]
+    if not tipi and not tokens:
+        return
+    chains: dict[str, list[tuple[float, float, float]]] = {"u": [], "v": []}
+    for sid, regs in groups.items():
+        tipo = (attrs.get(sid, {}).get("tipo_elemento") or "").lower()
+        layer = (layers.get(sid) or "").lower()
+        if not (tipo in tipi or any(t in layer for t in tokens)):
+            continue
+        pts = [p for r in regs for p in r.exterior]
+        u0, u1 = min(p[0] for p in pts), max(p[0] for p in pts)
+        v0, v1 = min(p[1] for p in pts), max(p[1] for p in pts)
+        du, dv = u1 - u0, v1 - v0
+        if du < 0.25 * dv:
+            chains["u"].append(((u0 + u1) / 2, (u0 + u1) / 2, v1))
+        elif dv < 0.25 * du:
+            chains["v"].append(((v0 + v1) / 2, u1, (v0 + v1) / 2))
+    h = float(cfg.get("height_page_mm", 2.2))
+    off = float(cfg.get("offset_page_mm", 8.0))
+    out = {}
+    for axis, items in chains.items():
+        items.sort()
+        merged: list[tuple[float, float, float]] = []
+        for it in items:                       # stesso asse (entro 1 mm): un solo riferimento
+            if merged and abs(it[0] - merged[-1][0]) <= 1.0:
+                continue
+            merged.append(it)
+        if len(merged) < int(cfg.get("min", 2)):
+            continue
+        if axis == "u":
+            line = max(xf(m[1], m[2])[1] for m in merged) + off       # una sola linea di quota per tutta la catena
+            for a, b in zip(merged, merged[1:]):
+                pa, pb = xf(a[1], a[2]), xf(b[1], b[2])
+                _draw_dim(sc, pa, pb, "top", line - max(pa[1], pb[1]), h, None, b[0] - a[0])
+        else:
+            line = max(xf(m[1], m[2])[0] for m in merged) + off
+            for a, b in zip(merged, merged[1:]):
+                pa, pb = xf(a[1], a[2]), xf(b[1], b[2])
+                _draw_dim(sc, pa, pb, "right", line - max(pa[0], pb[0]), h, None, b[0] - a[0])
+        gaps = [round(b[0] - a[0], 1) for a, b in zip(merged, merged[1:])]
+        report["details"] += len(gaps)
+        out["orizzontale" if axis == "u" else "verticale"] = {"count": len(merged), "spacing_mm": gaps}
+        if max(gaps) - min(gaps) > 0.5:
+            report["notes"].append(f"{item_id}: passo dei rinforzi non costante ({', '.join(f'{g:.0f}' for g in gaps)} mm)")
+    if out:
+        report["stiffeners"] = out
 
 
 def _draw_bom(sc: Scene, sheet: Sheet, rows: list[dict], cols: list[str], zone, reserved: float) -> None:

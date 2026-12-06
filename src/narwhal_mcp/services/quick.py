@@ -474,9 +474,9 @@ class QuickMixin:
                 m = re.search(r"circa\s+(\d+(?:[.,]\d+)?)\s*kg", a.get("descrizione", "") + " " + a.get("note_lavorazione", ""), re.I)
                 if m and abs(float(m.group(1).replace(",", ".")) - mass) > 0.15 * mass:
                     add("warn", f"la descrizione dichiara circa {m.group(1)} kg ma il modello pesa {mass:.0f} kg: quale vale?")
-            info = self.engine.plate_info([o], self.project.derived)[0]
+            info, res = self._plate_analysis(o)
             holes_txt = ""
-            if info.get("plate"):
+            if res is not None:
                 declared = a.get("spessore_mm")
                 real = info["thickness"]
                 try:
@@ -486,9 +486,6 @@ class QuickMixin:
                         add("ok", f"spessore {declared} mm coerente col modello ({real:.1f} mm)")
                 except ValueError:
                     add("warn", f"spessore «{declared}» non numerico")
-                look, up = self._view_vectors(info["normal"])
-                geom = self.engine.view([o], self.project.derived, look, up, False)
-                res = holelib.analyze([pl.points for pl in geom.lines.get("visible", [])])
                 holes_txt = holelib.summary(res["holes"])
                 add("ok", f"lamiera {res['size'][0]:g}×{res['size'][1]:g} mm, fori: {holes_txt}" if res["size"] else "lamiera")
                 for w in res["warnings"]:

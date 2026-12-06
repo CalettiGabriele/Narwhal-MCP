@@ -175,12 +175,13 @@ class SheetMixin:
         self._ensure_context(sheet)
         p = self.project
         items = {pv.item_id: p.drawing(pv.item_id) for pv in sheet.placed}
-        _objs, attrs = self._attrs()
+        objs, attrs = self._attrs()
         cfg = sheetcfg.load_templates(p.root)
         tpl = (cfg.get("templates") or {}).get(sheet.template, {})
         return compose_sheet(sheet, items, rules=sheetcfg.load_annotation_rules(p.root), refs=_refs_payload(self.references()),
                              attrs=attrs, bom_rows=sheet.bom_rows if sheet.bom else None,
-                             bom_columns=tpl.get("bom_columns"), bozza_footer=cfg.get("bozza_footer", "BOZZA"))
+                             bom_columns=tpl.get("bom_columns"), bozza_footer=cfg.get("bozza_footer", "BOZZA"),
+                             layers={i: o.layer for i, o in objs.items()})
 
     def annotate_sheet(self, sheet_id: str, rules: list[str] | None = None) -> dict:
         rules = rules or ["retini", "etichette", "quote"]
@@ -308,6 +309,9 @@ class SheetMixin:
                      folder: str | None = None, overwrite: bool = False) -> dict:
         ids = self._targets(object_ids, selection_id)
         objs = self.project.get_objects(ids)
+        parts = self.project.parts()
+        # gli attributi effettivi (file + scheda parte) viaggiano con gli oggetti: servono al 3DM (user text)
+        objs = [o.model_copy(update={"attributes": self.project.effective_attributes(o, parts)}) for o in objs]
         d = self._export_dir(folder, "modelli")
         path = inside(self.project.root, self._unique(d, f"modello-{ids[0][-8:]}" if len(ids) == 1 else "modello", fmt.lower(), overwrite))
         try:

@@ -49,7 +49,7 @@ from .ui.kit import brand_bar, hint, label, sheet
 from .ui.theme import NARWHAL_THEME
 
 MAX_CANDIDATES = 200
-ACCEPT = ".step,.stp,.3dm,.stl,.obj,.dxf"
+ACCEPT = ".step,.stp,.igs,.iges,.3dm,.stl,.obj,.ply,.3mf,.gltf,.glb,.dxf,.svg"
 ERR = ShowToast("{{ $error }}", variant="error")
 
 

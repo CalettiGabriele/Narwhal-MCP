@@ -18,6 +18,7 @@ import base64
 from mcp.types import BlobResourceContents, EmbeddedResource, ResourceLink, TextContent
 from pydantic import Field
 
+from ..domain.spec import PartSpec
 from ..engines.native.engine import WorkerError
 from ..services.core import NarwhalError
 from ..services.project import ProjectError
@@ -30,7 +31,7 @@ CREATES = {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": Fa
 # dell'utente. Il client lo tratta come sola lettura e non chiede consenso a ogni passo; restano con consenso gli export in
 # exports/, le modifiche ai dati di produzione e la pulizia.
 DRAFT = {"readOnlyHint": True, "idempotentHint": True}
-DRAFT_TOOLS = {"open_project", "import_model", "import_model_content", "confirm_selection", "make_section", "make_view",
+DRAFT_TOOLS = {"build_from_spec", "sketch_to_2d", "open_project", "import_model", "import_model_content", "confirm_selection", "make_section", "make_view",
                "create_sheet", "place_view", "annotate_sheet", "build_bom"}
 POLL_INTERVAL_S = 0.5
 JOB_TIMEOUT_S = 1800
@@ -190,6 +191,94 @@ def register(mcp: FastMCP) -> None:
         bordo), massa, note di lavorazione, autore e commessa. Riporta all'utente gli avvisi prima di creare la tavola."""
         return await _call(nw().verify_part, ids, codice, query)
 
+    @mcp.tool(annotations=READ_ONLY)
+    @guard
+    async def analyze_mass_properties(
+        codice: Annotated[str | None, Field(description="Codice pezzo, es. NW80-PA-002")] = None,
+        query: Annotated[str | None, Field(description="Descrizione libera, se non c'è il codice")] = None,
+        ids: Annotated[list[str] | None, Field(description="Id espliciti (da search_parts o find_objects)")] = None,
+        layer: Annotated[str | None, Field(description="Filtro per layer (es. «Paratie»)")] = None,
+        name: Annotated[str | None, Field(description="Filtro per nome")] = None,
+    ) -> dict:
+        """Volume, area, massa e baricentro (mm, kg) per pezzo e per l'insieme, con ordinata del baricentro se i riferimenti nave
+        sono configurati. Senza filtri analizza tutto il modello. I pezzi senza solido valido o senza densità del materiale non
+        entrano nei totali: sono in `excluded` con il motivo (riferiscilo all'utente, il totale è allora parziale)."""
+        return await _call(nw().analyze_mass_properties, ids, codice, query, layer, name)
+
+    @mcp.tool(annotations=READ_ONLY)
+    @guard
+    async def develop_flat_pattern(
+        codice: Annotated[str | None, Field(description="Codice pezzo, es. NW80-AL-011")] = None,
+        query: Annotated[str | None, Field(description="Descrizione libera, se non c'è il codice")] = None,
+        ids: Annotated[list[str] | None, Field(description="Id espliciti, al massimo 10")] = None,
+        profilo: Annotated[str, Field(description="Profilo d'officina (config/shop_profiles/<nome>.yaml)", pattern=r"^[A-Za-z0-9_-]+$")] = "default",
+        direzione: Annotated[Literal["lungo", "corto"] | None, Field(description="Direzione di laminazione/pellicola: lungo = lungo X, corto = lungo Y. Se omessa vale l'attributo direzione_laminazione del pezzo")] = None,
+        compensa_kerf: Annotated[bool | None, Field(description="Compensa il kerf del profilo (contorno +kerf/2, fori −kerf/2). Se omesso: sì solo se il profilo definisce kerf_mm")] = None,
+    ) -> dict:
+        """Sviluppo piano di una lamiera piana: ingombro, area netta, massa, lunghezza di taglio e tabella fori, orientata secondo la
+        direzione di laminazione. Solo lamiere piane (le piegate richiedono i sovrametalli del profilo). Riferisci i `warnings`
+        (direzione non indicata, spessore diverso dal dichiarato, kerf). Non scrive file: per il DXF usa export_cut_file."""
+        return await _call(nw().develop_flat_pattern, ids, codice, query, profilo, direzione, compensa_kerf)
+
+    @mcp.tool(annotations=READ_ONLY)
+    @guard
+    async def compute_tube_bend_table(
+        codice: Annotated[str | None, Field(description="Codice pezzo, es. NW80-TB-001")] = None,
+        query: Annotated[str | None, Field(description="Descrizione libera, se non c'è il codice")] = None,
+        ids: Annotated[list[str] | None, Field(description="Id espliciti, al massimo 10")] = None,
+        profilo: Annotated[str, Field(description="Profilo d'officina (soglie sulle curve)", pattern=r"^[A-Za-z0-9_-]+$")] = "default",
+    ) -> dict:
+        """Tabella di piega di un tubo piegato: per ogni curva avanzamento, rotazione e angolo, raggio d'asse, vertici delle tangenti,
+        lunghezza sviluppata, massa e controlli con le soglie del profilo (le regole senza soglia NON sono valutate: riferiscilo).
+        Serve un B-rep con cilindri e tori (STEP; il 3DM con superfici NURBS non è riconosciuto). Il risultato dichiara le convenzioni
+        (rotazione con la regola della mano destra, avanzamento tra i punti di tangenza) e non applica ritorno elastico: stato BOZZA,
+        non è un'approvazione."""
+        return await _call(nw().compute_tube_bend_table, ids, codice, query, profilo)
+
+    @mcp.tool(annotations=READ_ONLY)
+    @guard
+    async def compare_revisions(
+        da: Annotated[int | None, Field(ge=0, description="Revisione di partenza (predefinita: la penultima)")] = None,
+        a: Annotated[int | None, Field(ge=0, description="Revisione di arrivo (predefinita: l'ultima, vedi project_status)")] = None,
+        layer: Annotated[str | None, Field(description="Limita il confronto agli oggetti di questo layer")] = None,
+        name: Annotated[str | None, Field(description="Limita il confronto agli oggetti con questo nome")] = None,
+        tolleranza_mm: Annotated[float, Field(ge=0, description="Tolleranza lineare per ingombro, posizione e baricentro")] = 0.01,
+    ) -> dict:
+        """Confronta due revisioni del progetto: pezzi aggiunti, rimossi e modificati (geometria: volume, area, ingombro, baricentro;
+        dati di produzione: attributi e stato), variazione di massa e tavole GIÀ ESPORTATE dei pezzi cambiati da rifare
+        (`affected_sheets`). Le nuove versioni di un file importato con lo stesso nome sostituiscono la precedente: qui si vede cosa
+        è cambiato. Sola lettura, non modifica il progetto. Riferisci le `warnings`."""
+        return await _call(nw().compare_revisions, da, a, layer, name, tolleranza_mm)
+
+    @mcp.tool(annotations=DRAFT)
+    @guard
+    async def build_from_spec(
+        spec: Annotated[PartSpec, Field(description="Specifica del pezzo: nome, forma parametrica e dati di produzione")],
+    ) -> dict:
+        """Costruisce un pezzo SEMPLICE da una specifica strutturata e lo importa nel progetto (STEP esatto, scheda parte compilata).
+
+        Forme: `plate` (piastra con fori circolari, rettangolari, ad asola o poligonali e angoli arrotondati), `extrude` (profilo 2D
+        con fori, estruso lungo Z), `revolve` (profilo raggio/quota ruotato attorno a Z), `tube` (tubo cavo con curve di raggio
+        costante). Per `extrude` il contorno può venire da un DXF/SVG importato (outline kind=object con l'id dell'oggetto: i contorni
+        interni diventano fori, i cerchi restano esatti); per `revolve` usa profile_object (X = raggio, Y = quota). Unità mm e gradi. NON inventare misure: se mancano dimensioni, spessore, materiale o posizione dei fori, CHIEDILE
+        all'utente prima di chiamare. Stesso `name` = nuova versione dello stesso pezzo (sostituisce la precedente: vedi
+        compare_revisions). Scrive solo nella cartella progetto (generated/). Riferisci `warnings` e che le misure vanno confermate."""
+        return await _call(nw().build_from_spec, spec)
+
+    @mcp.tool(annotations=READ_ONLY)
+    @guard
+    async def check_manufacturability(
+        codice: Annotated[str | None, Field(description="Codice pezzo, es. NW80-PA-002")] = None,
+        query: Annotated[str | None, Field(description="Descrizione libera, se non c'è il codice")] = None,
+        ids: Annotated[list[str] | None, Field(description="Id espliciti (da search_parts o find_objects), al massimo 10")] = None,
+        profilo: Annotated[str, Field(description="Profilo d'officina (config/shop_profiles/<nome>.yaml)", pattern=r"^[A-Za-z0-9_-]+$")] = "default",
+    ) -> dict:
+        """Controllo di producibilità di lamiere e pezzi con le soglie del profilo d'officina: spessore, ingombro rispetto al foglio,
+        Ø minimo dei fori, distanza foro-bordo, distanza tra fori. Le regole senza soglia nel profilo NON sono valutate
+        (`rules_not_evaluated`): riferiscilo all'utente e non dire che il pezzo «è producibile». `ready` nullo = nessuna regola valutata.
+        È un controllo a regole in stato BOZZA, non un'approvazione."""
+        return await _call(nw().check_manufacturability, ids, codice, query, profilo)
+
     @mcp.tool(annotations=DRAFT)
     @guard
     async def set_sheet_defaults(
@@ -244,13 +333,15 @@ def register(mcp: FastMCP) -> None:
         """Visualizzatore 3D interattivo (HTML autonomo) con la selezione evidenziata, albero delle spunte e riga di stato.
         `sources`: solo i file importati in questa apertura di Studio (Studio parte sempre vuoto)."""
         objs, key = await _call(nw().model_edges, sources)
+        meshes, unshaded = await _call(nw().model_meshes, sources)
         ids = {o["id"] for o in objs}
         sel = [i for i in selected if i in ids]
         mine = nw().scope_objects(sources)
         fid = sorted({o.fidelity.value for o in mine})
-        info = f"{len(objs)} oggetti" + (f" · {len(sel)} selezionati" if sel else "") + (f" · fedeltà {', '.join(fid)}" if fid else "")
+        info = f"{len(objs)} oggetti" + (f" · {len(sel)} selezionati" if sel else "") + (f" · fedeltà {', '.join(fid)}" if fid else "") \
+            + (f" · {unshaded} senza ombreggiatura (modello grande)" if unshaded else "")
         tree = await _call(nw().selection_tree, sel, open_layers, sources, query)
-        return {"viewer": model_viewer_html(objs, sel, key), "selected": sel, "info": info, "tree": tree["tree"],
+        return {"viewer": model_viewer_html(objs, sel, key, meshes), "selected": sel, "info": info, "tree": tree["tree"],
                 "all": tree["all"], "n_sel": tree["n_sel"], "total": tree["total"]}
 
     @mcp.tool(annotations=READ_ONLY, app=True)
@@ -548,7 +639,9 @@ def register(mcp: FastMCP) -> None:
     ) -> dict:
         """Annotazione: retini per materiale, etichette pezzo e quote (ingombro e posizione rispetto a ordinata, ponte, diametrale).
 
-        Ciò che non si riesce a quotare finisce in `notes` (e sul foglio): riportalo all'utente. Mancano le quote di dettaglio. Rigenerabile."""
+        Nella vista principale di una lamiera quota anche le aperture e richiama raggi e smussi del contorno; nelle sezioni aggiunge
+        la catena delle distanze tra i rinforzi tagliati (`stiffeners`). Ciò che non si riesce a quotare finisce in `notes` (e sul
+        foglio): riportalo all'utente. Rigenerabile."""
         return await _job("annotate_sheet", nw().annotate_sheet, ctx, wait, sheet_id, rules)
 
     @mcp.tool(annotations=DRAFT)
@@ -633,14 +726,166 @@ def register(mcp: FastMCP) -> None:
     @mcp.tool(annotations=CREATES)
     @guard
     async def export_model(
-        format: Annotated[Literal["step", "stl", "obj"], Field(description="Formato del modello (altri previsti in Fase 2)")],
+        format: Annotated[Literal["step", "iges", "stl", "obj", "ply", "3mf", "glb", "3dm"], Field(description="Formato del modello: step e iges (forma esatta), stl obj ply 3mf glb (mesh), 3dm (per tornare a Rhino)")],
         selection_id: SelectionId | None = None,
         object_ids: list[str] | None = None,
         folder: str | None = None,
         overwrite: bool = False,
     ) -> dict:
-        """Esporta la geometria selezionata come modello (STEP esatto per i B-rep; STL/OBJ tassellati) in exports/."""
+        """Esporta la geometria selezionata come modello in exports/. STEP e IGES conservano la forma esatta dei B-rep; STL, OBJ, PLY, 3MF
+        e GLB (glTF binario, in metri) sono mesh; 3DM porta layer, nomi e user text ma i B-rep diventano mesh (per Rhino con forma
+        esatta usa STEP). Riferisci le `warnings`."""
         return await _call(nw().export_model, format, selection_id, object_ids, folder, overwrite)
+
+    @mcp.tool(annotations=CREATES)
+    @guard
+    async def export_cut_file(
+        codice: Annotated[str | None, Field(description="Codice pezzo, es. NW80-AL-011")] = None,
+        query: Annotated[str | None, Field(description="Descrizione libera, se non c'è il codice")] = None,
+        ids: Annotated[list[str] | None, Field(description="Id espliciti, al massimo 10")] = None,
+        profilo: Annotated[str, Field(description="Profilo d'officina (layer DXF e kerf)", pattern=r"^[A-Za-z0-9_-]+$")] = "default",
+        direzione: Annotated[Literal["lungo", "corto"] | None, Field(description="Direzione di laminazione/pellicola (vedi develop_flat_pattern)")] = None,
+        compensa_kerf: Annotated[bool | None, Field(description="Compensa il kerf del profilo; se omesso solo se il profilo lo definisce")] = None,
+        folder: Annotated[str | None, Field(description="Nome della sottocartella in exports/ (non un percorso)")] = None,
+        overwrite: bool = False,
+        deliver: Annotated[bool, Field(description="Copia anche i file in Download › Narwhal e ne riporta il percorso")] = True,
+        marcatura: Annotated[bool, Field(description="Aggiunge sul layer di incisione il codice del pezzo e la posizione dei pezzi da saldare sulla lamiera")] = False,
+    ) -> dict:
+        """Scrive il DXF di taglio (laser/waterjet, mm) di ogni lamiera piana in exports/taglio/ e in Download › Narwhal: contorno e
+        aperture sul layer di taglio del profilo, etichetta sul layer NOTE (da non lavorare). Con marcatura=true incide codice e
+        tracce dei pezzi che vi si saldano (quelle sulla faccia opposta sono indicate «retro»). Chiedi conferma prima. Se il kerf è già
+        compensato dal software della macchina NON compensarlo qui. Riferisci i `warnings` e l'eventuale `skipped`. Stato BOZZA."""
+        return await _call(nw().export_cut_file, ids, codice, query, profilo, direzione, compensa_kerf, folder, overwrite, deliver, marcatura)
+
+    # --- Fase 3: officina e progetto --------------------------------------------------------------------------------------
+    @mcp.tool(annotations=CREATES)
+    @guard
+    async def nest_plates(
+        ids: Annotated[list[str] | None, Field(description="Id delle lamiere (da find_objects); in alternativa layer o codice")] = None,
+        layer: Annotated[str | None, Field(description="Tutte le lamiere di questo layer")] = None,
+        codice: Annotated[str | None, Field(description="Un codice pezzo")] = None,
+        quantita: Annotated[dict[str, int] | None, Field(description="Quantità per codice pezzo (o id); predefinito 1 per pezzo")] = None,
+        foglio_mm: Annotated[list[float] | None, Field(description="[lunghezza, larghezza] del foglio; se omesso dal profilo d'officina")] = None,
+        distanza_mm: Annotated[float | None, Field(ge=0, description="Distanza tra i pezzi; se omessa dal profilo (nesting_margin_mm)")] = None,
+        margine_bordo_mm: Annotated[float | None, Field(ge=0, description="Margine dal bordo del foglio; se omesso dal profilo")] = None,
+        profilo: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]+$")] = "default",
+        compensa_kerf: bool | None = None,
+        folder: Annotated[str | None, Field(description="Sottocartella in exports/")] = None,
+        deliver: bool = True,
+    ) -> dict:
+        """Nesting delle lamiere piane sui fogli: un gruppo per materiale e spessore, un DXF di taglio per foglio con i pezzi disposti,
+        utilizzo del foglio e pezzi che non entrano. Rettangoli d'ingombro (non forma vera); i pezzi con direzione di laminazione non
+        si ruotano. Fogli, distanze e margini: chiedili se il profilo d'officina non li ha. Scrive file: chiedi conferma. BOZZA."""
+        return await _call(nw().nest_plates, ids, codice, None, layer, quantita, foglio_mm, distanza_mm, margine_bordo_mm, profilo,
+                           compensa_kerf, folder, deliver)
+
+    @mcp.tool(annotations=READ_ONLY)
+    @guard
+    async def nest_profiles(
+        ids: Annotated[list[str] | None, Field(description="Id di tubi e profili")] = None,
+        layer: Annotated[str | None, Field(description="Tutti i pezzi di questo layer")] = None,
+        codice: str | None = None,
+        quantita: Annotated[dict[str, int] | None, Field(description="Quantità per codice pezzo (o id)")] = None,
+        barra_mm: Annotated[float | None, Field(gt=0, description="Lunghezza commerciale della barra; se omessa dal profilo")] = None,
+        lama_mm: Annotated[float | None, Field(ge=0, description="Spessore del taglio della lama; se omesso dal profilo")] = None,
+        profilo: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]+$")] = "default",
+    ) -> dict:
+        """Distinta di taglio delle barre: tubi (lunghezza sviluppata) e profili (lato lungo) raggruppati per materiale e sezione,
+        disposti sulle barre con lo spessore della lama; sfrido per barra e pezzi troppo lunghi. Chiedi barra e lama se mancano. BOZZA."""
+        return await _call(nw().nest_profiles, ids, codice, None, layer, quantita, barra_mm, lama_mm, profilo)
+
+    @mcp.tool(annotations=READ_ONLY)
+    @guard
+    async def weld_plan(
+        ids: Annotated[list[str] | None, Field(description="Id dei pezzi dell'assieme")] = None,
+        layer: Annotated[str | None, Field(description="Tutti i pezzi di questo layer")] = None,
+        name: Annotated[str | None, Field(description="Filtro per nome")] = None,
+        profilo: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]+$")] = "default",
+        tolleranza_mm: Annotated[float, Field(gt=0, le=5)] = 0.05,
+    ) -> dict:
+        """Piano di saldatura proposto dai contatti tra i pezzi: per giunto tipo (a T, testa a testa, sovrapposizione, non piano),
+        lunghezza, numero di cordoni, gola (se il profilo ha weld_throat_ratio), posizione; totali per tipo e pezzi non collegati.
+        È una proposta in BOZZA, non un WPS: riferisci warnings e giunti da definire."""
+        return await _call(nw().weld_plan, ids, None, None, layer, name, profilo, tolleranza_mm)
+
+    @mcp.tool(annotations=CREATES)
+    @guard
+    async def export_template(
+        codice: Annotated[str | None, Field(description="Codice della lamiera di cui fare la dima (sviluppo)")] = None,
+        ids: list[str] | None = None,
+        item_id: Annotated[str | None, Field(description="In alternativa: una sezione o vista già creata (make_section / make_view)")] = None,
+        pagina: Literal["A4", "A3"] = "A4",
+        sovrapposizione_mm: Annotated[float, Field(ge=0, le=50)] = 10.0,
+        marcatura: Annotated[bool, Field(description="Per una lamiera: traccia anche i pezzi che vi si saldano")] = True,
+        profilo: Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]+$")] = "default",
+        folder: str | None = None,
+        deliver: bool = True,
+    ) -> dict:
+        """Dima in scala 1:1 da stampare su più pagine A4/A3 e incollare: tacche di registro, fascia di sovrapposizione, barra di
+        controllo da 100 mm. Ricorda all'utente di stampare al 100% e controllare la barra. Scrive un PDF: chiedi conferma. BOZZA."""
+        return await _call(nw().export_template, codice, ids, item_id, pagina, sovrapposizione_mm, marcatura, profilo, folder, deliver)
+
+    @mcp.tool(annotations=DRAFT, output_schema=None)
+    @guard
+    async def sketch_to_2d(
+        nome: Annotated[str, Field(min_length=1, max_length=60, description="Nome del profilo (diventa il layer)")],
+        path: Annotated[str | None, Field(description="Immagine sul computer dell'utente (o solo il nome, cercato in Download ecc.)")] = None,
+        content: Annotated[str | None, Field(description="In alternativa: l'immagine in base64 (allegati della chat)")] = None,
+        filename: str = "schizzo.png",
+        larghezza_mm: Annotated[float | None, Field(gt=0, description="Larghezza reale del contorno (la scala); oppure altezza_mm")] = None,
+        altezza_mm: Annotated[float | None, Field(gt=0)] = None,
+        raddrizza: Annotated[bool, Field(description="Raddrizza i lati quasi orizzontali o verticali")] = True,
+        arrotonda_mm: Annotated[float, Field(ge=0, description="Arrotonda le misure a questo passo (0 = no)")] = 1.0,
+    ) -> ToolResult:
+        """Da uno schizzo a mano (foto o scansione, linee scure su fondo chiaro, ripreso di fronte) a un profilo 2D nel progetto:
+        contorno chiuso più grande e fori chiusi al suo interno, cerchi esatti; scritte e quote ignorate. Serve UNA misura reale
+        (larghezza o altezza del contorno): chiedila, non stimarla. Mostra all'utente l'anteprima di controllo e le misure, poi
+        build_from_spec con outline {kind: 'object', object_id} per il pezzo 3D."""
+        res = await _call(nw().sketch_to_2d, nome, path, content, filename, larghezza_mm, altezza_mm, raddrizza, arrotonda_mm)
+        png = res.pop("preview_png", None)
+        text = (f"Profilo «{nome}»: {res['size_mm'][0]:g} × {res['size_mm'][1]:g} mm, fori: {', '.join(res['holes']) or 'nessuno'}. "
+                f"Oggetto {res['object_id']}. Da riferire: " + "; ".join(res["warnings"]))
+        content_out: list = [_text(text)]
+        if png:
+            content_out.append(Image(data=base64.b64decode(png), format="png").to_image_content())
+        return ToolResult(content=content_out, structured_content=res)
+
+    @mcp.tool(annotations=READ_ONLY)
+    @guard
+    async def hydrostatics(
+        ids: Annotated[list[str] | None, Field(description="Id degli oggetti dello scafo (fasciame e coperta, o un solido chiuso)")] = None,
+        layer: Annotated[str | None, Field(description="In alternativa: layer dello scafo")] = None,
+        name: str | None = None,
+        immersione_mm: Annotated[float | None, Field(gt=0, description="Immersione dal punto più basso dello scafo")] = None,
+        dislocamento_kg: Annotated[float | None, Field(gt=0, description="In alternativa: dislocamento; se mancano entrambi, la massa del modello")] = None,
+        kg_mm: Annotated[float | None, Field(description="Altezza del baricentro sulla chiglia; se omessa, dal modello")] = None,
+        tcg_mm: float = 0.0,
+        densita_kg_m3: Annotated[float, Field(gt=0, description="1025 mare, 1000 acqua dolce")] = 1025.0,
+        angoli: Annotated[list[float] | None, Field(description="Angoli di sbandamento in gradi")] = None,
+        stazioni: Annotated[int, Field(ge=11, le=201)] = 41,
+    ) -> dict:
+        """Idrostatica allo stato diritto (volume, dislocamento, LCB, KB, galleggiamento, LCF, BM, KM, GM, TPC) e curva GZ con
+        GZ massimo, angolo di stabilità nulla e aree sotto la curva. Metodo delle sezioni, assetto fisso: valori indicativi di
+        progetto, NON una verifica ISO 12217 o di classe. Riferisci ipotesi e warnings (baricentro dal modello, sezioni aperte)."""
+        return await _call(nw().hydrostatics, ids, layer, name, immersione_mm, dislocamento_kg, kg_mm, tcg_mm, densita_kg_m3, angoli, stazioni)
+
+    @mcp.tool(annotations=READ_ONLY)
+    @guard
+    async def load_check(
+        codice: Annotated[str | None, Field(description="Codice del pezzo da verificare come trave")] = None,
+        ids: list[str] | None = None,
+        schema: Literal["mensola_punta", "mensola_uniforme", "appoggiata_centro", "appoggiata_uniforme", "incastrata_centro",
+                        "incastrata_uniforme"] = "appoggiata_centro",
+        carico_n: Annotated[float | None, Field(gt=0, description="Carico totale in newton (chiedilo: non si assume)")] = None,
+        direzione: Literal["x", "y", "z"] = "z",
+        lunghezza_mm: Annotated[float | None, Field(gt=0, description="Luce; se omessa il lato lungo del pezzo")] = None,
+        fattore_sicurezza: Annotated[float | None, Field(ge=1)] = None,
+        saldato: Annotated[bool, Field(description="Usa lo snervamento in zona saldata (alluminio)")] = False,
+    ) -> dict:
+        """Verifica semplice a flessione di un pezzo come trave: sezione a metà lunghezza, momento, tensione massima, taglio medio,
+        freccia, utilizzo rispetto allo snervamento (valori tipici da materials.yaml). Ipotesi dichiarate: niente instabilità, fatica,
+        saldature. Controllo di ordine di grandezza in BOZZA, non sostituisce il calcolo di un ingegnere: dillo all'utente."""
+        return await _call(nw().load_check, codice, ids, schema, carico_n, direzione, lunghezza_mm, fattore_sicurezza, saldato)
 
     # --- Dati ---------------------------------------------------------------------------------------------------------
     @mcp.tool(annotations=CREATES)

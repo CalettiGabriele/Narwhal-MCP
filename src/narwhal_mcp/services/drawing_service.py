@@ -76,6 +76,9 @@ class DrawingMixin:
             raise NarwhalError(f"Vista sconosciuta: {view} (ammesse: {', '.join(VIEWS)})")
         details = self.describe_objects(ids)
         objs = self.project.get_objects(ids)
-        look, up = VIEWS[view]
-        geom = self.engine.view(objs, self.project.derived, look, up, False)
-        return preview_png(geom, f"{len(ids)} oggetti · vista {view}"), details
+        try:
+            return self.render_shaded_png(ids, view), details          # anteprima ombreggiata: solo la selezione
+        except (NarwhalError, ValueError):                              # solo curve 2D o troppi triangoli: fil di ferro come prima
+            look, up = VIEWS[view]
+            geom = self.engine.view(objs, self.project.derived, look, up, False)
+            return preview_png(geom, f"{len(ids)} oggetti · vista {view}"), details

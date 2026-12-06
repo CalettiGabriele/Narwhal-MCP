@@ -50,6 +50,18 @@ Usa check_conventions (report per problema) e inspect_model per le chiavi presen
 Riporta: layer incoerenti, chiavi mancanti o scritte in modo diverso, riferimenti Riferimenti::Ordinate / Riferimenti::Ponti assenti, e l'effetto su selezione e distinta. Se i metadati sono andati persi nell'export, proponi import_metadata o set_part_properties. Non modificare il modello originale."""
 
     @mcp.prompt
+    def pezzo_da_descrizione(
+        descrizione: Annotated[str, Field(description="Il pezzo da realizzare, in linguaggio naturale")],
+    ) -> str:
+        """Dall'idea scritta a un pezzo semplice nel progetto (piastra, profilo estruso, solido di rivoluzione, tubo)."""
+        return f"""Costruisci questo pezzo: {descrizione}
+1. Individua la forma: plate (piastra con fori), extrude (profilo 2D con fori, estruso), revolve (profilo raggio/quota ruotato), tube (tubo con curve). Se nessuna è adatta, dillo: build_from_spec fa solo pezzi semplici.
+2. Elenca le misure che servono (dimensioni, spessore, posizione e diametro dei fori, raggi, materiale, codice pezzo). NON inventare quelle mancanti: chiedile all'utente, tutte insieme. Unità mm e gradi; per le piastre l'origine è l'angolo in basso a sinistra.
+3. Riassumi la specifica all'utente a parole e fai confermare le misure, poi build_from_spec.
+4. Con il risultato: riferisci warnings, massa e ingombro; verify_part e check_manufacturability; offri la tavola (quick_sheet) e, per le lamiere, il DXF di taglio (export_cut_file).
+5. Per cambiare una misura richiama build_from_spec con lo stesso nome: sostituisce la versione precedente e compare_revisions mostra la differenza. Ricorda che il pezzo è in stato BOZZA e va verificato da una persona."""
+
+    @mcp.prompt
     def pacchetto_di_produzione(
         descrizione: Annotated[str, Field(description="Pezzi da produrre, in linguaggio naturale")],
         formato: Annotated[str, Field(description="Formato carta")] = "A3",
@@ -57,6 +69,6 @@ Riporta: layer incoerenti, chiavi mancanti o scritte in modo diverso, riferiment
         """Dal modello al pacchetto di produzione (cartella per pezzo: tavola, distinta, rapporto)."""
         return f"""Prepara il pacchetto di produzione per: {descrizione} (formato {formato}).
 1. Se serve import_model; poi find_objects e preview_selection con conferma esplicita dell'utente (confirm_selection).
-2. check_conventions e describe_objects sui pezzi: segnala dati mancanti (materiale, spessore) e fedeltà 'mesh'. Se mancano, proponi set_part_properties.
+2. check_conventions e describe_objects sui pezzi: segnala dati mancanti (materiale, spessore) e fedeltà 'mesh'. Se mancano, proponi set_part_properties. Poi verify_part e check_manufacturability (riferisci anche le regole non valutate) e, se servono pesi e baricentro, analyze_mass_properties.
 3. export_package(selection_id, format="{formato}"): una cartella per pezzo con tavola, distinta CSV/XLSX, rapporto di verifica e revisione.
 4. Riassumi per l'utente avvisi e limiti (solo quote d'ingombro, stato BOZZA). Ricorda che verifica e approvazione sono di una persona."""
