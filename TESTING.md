@@ -40,6 +40,19 @@ Con un **STEP** (preferibile) e/o un **3DM** reale, un pezzo alla volta:
 
 Se un oggetto 3DM non si converte: prova ad esportarlo in STEP da Rhino e confronta. Segnala sempre il caso (anche un file ridotto).
 
-## 5. Cosa riportare
+## 5. Tre domande sul veliero di prova
+Importa `samples/veliero_8m_nw80.3dm` e prova, una alla volta (il pezzo atteso è tra parentesi):
+
+1. «In officina devono fare la paratia stagna della sala macchine, quella con la porta di passaggio. Trovala, preparami la
+   tavola in PDF per gli operai e dimmi cosa manca.» (`NW80-PA-002`: 6 mm, 5083, 3 passacavi Ø25, porta 560×1100, 2 scoli Ø40)
+2. «Gli operai devono tagliare la piastra che tiene la deriva alla barca: individuala, fammi la tavola con massa e materiale e
+   dammi il PDF.» (`NW80-AL-011`: 1400×400×12, 10 fori Ø18)
+3. «Il carpentiere deve costruire il supporto del motore sul lato sinistro, quello con i due fori di alleggerimento: cercalo,
+   fai la tavola e segnalami i dati mancanti.» (longherone motore sinistro, 2 asole 300×80; da non confondere con il destro)
+
+Cosa verificare: il pezzo giusto al primo colpo, la tabella dei fori, le note di lavorazione, la revisione «A» nel cartiglio,
+gli avvisi su autore e commessa, il PDF in `Download › Narwhal` e il link nella risposta.
+
+## 6. Cosa riportare
 Tool e parametri, messaggio di errore completo, sistema operativo e architettura, versione di Python (`uv run python -V`) e, se
 possibile, il file di prova. Il piano e i limiti noti sono in [PLAN.md](PLAN.md) e nel README.
