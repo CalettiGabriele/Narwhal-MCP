@@ -13,6 +13,8 @@ ALL_TOOLS = {
     "make_section", "make_view", "list_drawing_items", "job_status",
     "create_sheet", "place_view", "annotate_sheet", "build_bom", "preview_sheet",
     "export_sheet", "export_package", "export_model", "set_part_properties", "import_metadata", "cleanup",
+    "analyze_mass_properties", "check_manufacturability", "develop_flat_pattern", "export_cut_file", "compute_tube_bend_table", "compare_revisions", "build_from_spec",
+    "nest_plates", "nest_profiles", "weld_plan", "export_template", "sketch_to_2d", "hydrostatics", "load_check",
 }
 
 
@@ -47,7 +49,7 @@ def test_catalog_has_every_tool_and_annotations(fake_service):
     writers = {n for n, t in tools.items() if not t.annotations.readOnlyHint}
     # Il lavoro di bozza (import, selezione, sezioni, viste, tavola) non chiede consenso; restano con consenso solo gli export,
     # i dati di produzione e la pulizia.
-    assert writers == {"export_sheet", "export_package", "export_model", "set_part_properties", "import_metadata", "cleanup", "studio_export"}
+    assert writers == {"export_sheet", "export_package", "export_model", "set_part_properties", "import_metadata", "cleanup", "studio_export", "export_cut_file", "nest_plates", "export_template"}
     assert {n for n in writers if tools[n].annotations.destructiveHint} == {"cleanup"}
 
 
@@ -172,5 +174,27 @@ def test_prompts_and_resources(fake_service):
             return names, sez.messages[0].content.text, conv[0].text, ref[0].text
 
     names, sez, conv, ref = run(go())
-    assert names == {"tavola_da_descrizione", "sezione_ordinata", "verifica_modello", "pacchetto_di_produzione"}
+    assert names == {"tavola_da_descrizione", "sezione_ordinata", "verifica_modello", "pacchetto_di_produzione", "pezzo_da_descrizione"}
     assert "ordinata_da=112" in sez and "ponte_da=2, ponte_a=3" in sez and "codice_pezzo" in conv and '"spacing_mm": 800' in ref
+
+
+def test_build_from_spec_over_the_protocol(fake_service):
+    from fastmcp import Client
+
+    from narwhal_mcp.server import mcp
+    from .helpers import run
+
+    async def schema():
+        async with Client(mcp) as c:
+            return next(t for t in await c.list_tools() if t.name == "build_from_spec")
+
+    t = run(schema())
+    props = str(t.inputSchema)
+    assert all(k in props for k in ("plate", "extrude", "revolve", "tube", "bend_radius", "corner_radius"))
+    r = call("build_from_spec", {"spec": {"name": "Piastra e2e", "codice_pezzo": "E2E-1", "materiale": "AH36",
+                                          "shape": {"shape": "plate", "length": 300, "width": 150, "thickness": 6,
+                                                    "holes": [{"kind": "circle", "d": 18, "center": [40, 40]}]}}})
+    assert r["status"] == "BOZZA" and r["object"]["codice"] == "E2E-1" and r["model_file"].startswith("generated/")
+    with pytest.raises(Exception, match="esce dal contorno"):
+        raw("build_from_spec", {"spec": {"name": "X", "shape": {"shape": "plate", "length": 10, "width": 10, "thickness": 1,
+                                                                "holes": [{"kind": "circle", "d": 50, "center": [5, 5]}]}}})

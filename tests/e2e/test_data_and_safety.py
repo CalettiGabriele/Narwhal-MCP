@@ -111,4 +111,4 @@ def test_export_model_formats(loaded):
     sel = call("confirm_selection", {"ids": list(loaded.values()), "label": "x"})
     assert call("export_model", {"format": "stl", "selection_id": sel["selection_id"]})["files"][0].endswith(".stl")
     with pytest.raises(Exception):
-        call("export_model", {"format": "3dm", "selection_id": sel["selection_id"]})   # P2: non ancora
+        call("export_model", {"format": "dwg", "selection_id": sel["selection_id"]})   # DWG: solo con convertitore esterno
